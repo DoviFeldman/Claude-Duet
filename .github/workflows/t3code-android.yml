@@ -64,7 +64,8 @@ jobs:
           curl -fsSL -A "Mozilla/5.0 (X11; Linux x86_64)" \
             "https://play.google.com/store/apps/details?id=com.t3tools.t3code&hl=en_US&gl=US" -o play.html || true
           ls -la play.html || true
-          grep -oE '.{80}(and up|Requires Android|Android [0-9.]+ and up).{40}' play.html | head -10 | tee official/play-requirements.txt || true
+          echo "t3tools mentions: $(grep -o 't3tools' play.html | wc -l)"
+          grep -oE '.{0,40}[0-9]+(\.[0-9]+)? and up.{0,20}' play.html | sort -u | head -10 | tee official/play-requirements.txt || true
       - name: Inspect APK manifest
         run: |
           AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)

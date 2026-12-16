@@ -32,6 +32,9 @@ wait_tap() { # $1 label, $2 timeout
   while (( SECONDS < deadline )); do tap "$1" && return 0; sleep 2; done
   return 1
 }
+hide_keyboard() { # BACK only while the IME is up, so it never leaves the screen
+  if adb shell dumpsys input_method | grep -q "mInputShown=true"; then adb shell input keyevent 4; sleep 2; fi
+}
 texts() { ui | grep -oE '(text|content-desc)="[^"]+"' | cut -d'"' -f2 | paste -sd'|' -; }
 
 TOKEN=$(grep -aoE 'token=[A-Za-z0-9_.~-]+' "$T3_LOG" | head -1 | cut -d= -f2)
@@ -51,13 +54,16 @@ wait_tap "192.168.1.100:3773" 15 || fail "no Address field. Screen: $(texts)"
 sleep 1
 adb shell input text "10.0.2.2:3773"
 sleep 1
+hide_keyboard
 tap "Pairing code" || fail "no Code field. Screen: $(texts)"
-sleep 1
+sleep 2
 adb shell input text "$TOKEN"
+sleep 1
 sleep 1
 adb exec-out screencap -p > "$OUT/screen-2-filled.png"
 F=$(texts); log "filled: $F"
-grep -q "10.0.2.2:3773" <<<"$F" || fail "address did not reach the input. Screen: $F"
+grep -q "|10.0.2.2:3773|" <<<"$F" || fail "address did not land alone in its input. Screen: $F"
+grep -q "|${TOKEN}|" <<<"$F" || fail "code did not land in its input. Screen: $F"
 adb shell input keyevent 66 # returnKeyType "go" -> onSubmitEditing -> connect
 log "submitted"
 
