@@ -12,6 +12,15 @@
   }
   var legacy = /[?&#]legacy=1/.test(location.search + location.hash) || !modernJs() || !webgl2();
   window.GPSMAPS_LEGACY = legacy;
+  (function diag() {
+    var gl = null, info = "none";
+    try { gl = document.createElement("canvas").getContext("webgl") || document.createElement("canvas").getContext("experimental-webgl"); } catch (e) { /* ignore */ }
+    if (gl) {
+      var ext = gl.getExtension("WEBGL_debug_renderer_info");
+      info = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+    }
+    console.log("GPSMAPS engine=" + (legacy ? "maplibre-1.15" : "maplibre-5") + " webgl=" + info + " ua=" + navigator.userAgent);
+  })();
 
   var css = document.createElement("link");
   css.rel = "stylesheet";

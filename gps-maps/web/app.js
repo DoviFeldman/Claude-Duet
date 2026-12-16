@@ -836,11 +836,9 @@
 
   wire();
   registerSW();
-  init().then(() => {
-    startBrowserGeolocation();
-    // Warm up the router in the background so the first route is instant.
-    if (!CFG.routerUrl) setTimeout(() => Router.load().catch((e) => console.warn("router: " + e.message)), 1500);
-  }).catch((e) => { console.error(e); toast("Map failed to start: " + e.message, 8000); });
+  init().then(startBrowserGeolocation).catch((e) => { console.error(e); toast("Map failed to start: " + e.message, 8000); });
+  // Warm up the router in the background so the first route is instant.
+  if (!CFG.routerUrl) setTimeout(() => Router.load().catch((e) => console.warn("router: " + e.message)), 1500);
   window.addEventListener("hashchange", () => { if (map && map.loaded()) applyHashRoute(); });
   if (Native && Native.onWebReady) Native.onWebReady();
 })();

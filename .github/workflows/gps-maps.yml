@@ -98,6 +98,10 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
           script: APK=gps-maps-debug.apk OUT=smoke-artifacts bash gps-maps/android/ci/smoke-test.sh
 
+      - name: Screenshots to log
+        if: always()
+        run: bash gps-maps/tests/log-images.sh smoke-artifacts
+
       - name: Upload screenshots and logs
         if: always()
         uses: actions/upload-artifact@v4

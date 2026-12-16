@@ -136,8 +136,9 @@ class Collector(osmium.SimpleHandler):
             # Effective city speed: intersections, traffic.
             speed = max(5, min(speed * (0.9 if base in ("motorway", "trunk") else 0.8), 120))
         name = t.get("name") or t.get("ref") or ""
-        if not name and link:
-            name = t.get("destination") and ("to " + t.get("destination")) or ""
+        if not name and link and t.get("destination"):
+            name = "the ramp to " + t.get("destination").replace(";", " / ")
+        name = name.replace(";", " / ")
 
         # Clip to bbox: split the way into runs of consecutive inside nodes.
         run = []

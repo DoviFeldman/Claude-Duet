@@ -24,6 +24,13 @@ adb shell 'while [ "$(getprop sys.boot_completed)" != "1" ]; do sleep 1; done'
 adb shell getprop ro.build.version.release
 adb shell dumpsys webviewupdate 2>/dev/null | grep -iE "current webview package|version" | head -3 || true
 
+echo "build type: $(adb shell getprop ro.build.type)"
+# The emulator renders GL with SwiftShader, which the stock WebView 66 GPU blocklist rejects
+# for WebGL. Real phones have a GPU; here we ask WebView to ignore the blocklist
+# (WebView reads this file on userdebug/eng builds such as the AOSP emulator image).
+adb shell "echo '_ --ignore-gpu-blacklist --ignore-gpu-blocklist' > /data/local/tmp/webview-command-line"
+adb shell chmod 644 /data/local/tmp/webview-command-line || true
+
 echo "== enabling GPS provider"
 adb shell settings put secure location_providers_allowed +gps || true
 adb shell settings get secure location_providers_allowed || true

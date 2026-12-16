@@ -63,6 +63,10 @@ jobs:
           sleep 1
           BASE_URL=http://localhost:8765/ OUT=out-local node e2e.js
 
+      - name: Screenshots to log
+        if: always()
+        run: bash gps-maps/tests/log-images.sh gps-maps/tests/out-local
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -129,6 +133,10 @@ jobs:
         env:
           BASE_URL: ${{ needs.deploy.outputs.page_url }}
         run: OUT=out-live node e2e.js
+
+      - name: Screenshots to log
+        if: always()
+        run: bash gps-maps/tests/log-images.sh gps-maps/tests/out-live
 
       - uses: actions/upload-artifact@v4
         if: always()

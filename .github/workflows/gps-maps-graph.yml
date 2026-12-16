@@ -61,9 +61,11 @@ jobs:
 
       - name: Test router on the real graph
         run: |
-          # Wicker Park -> Hyde Park, and Loop -> Lincoln Park
+          # Wicker Park -> Hyde Park, Loop -> Lincoln Park
           node gps-maps/graph/test/test_router.js out/chicago-graph.bin.gz -87.6776,41.9088 -87.5966,41.7943
           node gps-maps/graph/test/test_router.js out/chicago-graph.bin.gz -87.6298,41.8781 -87.6366,41.9214
+          # Wicker Park -> Millennium Park (destination among park paths)
+          node gps-maps/graph/test/test_router.js out/chicago-graph.bin.gz -87.6776,41.9088 -87.6226,41.8826
 
       - uses: actions/upload-artifact@v4
         with:

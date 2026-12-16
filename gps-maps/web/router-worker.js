@@ -175,10 +175,11 @@
     return pts;
   }
 
-  // Nearest point on an edge usable by the vehicle. Returns {e, along, lat, lon, dist}.
-  function snap(lat, lon, vehicle) {
+  // Nearest point on an edge usable in this profile and connected to its main network
+  // (so a start inside an isolated park path does not fail). Returns {e, along, lat, lon, dist}.
+  function snap(lat, lon, M) {
     var g = G, gr = g.grid;
-    var mask = vehicle === "bike" ? 12 : 3;
+    var mask = M.fwdBit | M.bwdBit, main = M.main;
     var cx = Math.floor((lon - gr.minLon) / CELL_LON), cy = Math.floor((lat - gr.minLat) / CELL_LAT);
     var best = null, seen = {};
     for (var r = 0; r < 6; r++) {
@@ -188,10 +189,12 @@
         var c = y * gr.nx + x;
         for (var k = gr.start[c]; k < gr.start[c + 1]; k++) {
           var e = gr.items[k];
-          if (seen[e] || !(g.eFlags[e] & mask)) continue;
+          if (seen[e] || !(g.eFlags[e] & mask) || !main[g.eA[e]]) continue;
           seen[e] = 1;
           var p = projectOnEdge(g, e, lat, lon);
-          if (!best || p.dist < best.dist) best = p;
+          // slight preference for real streets over service roads and paths
+          p.score = p.dist + (g.eCls[e] === 8 ? 12 : 0) + (g.eCls[e] >= 10 ? 6 : 0);
+          if (!best || p.score < best.score) best = p;
         }
       }
       // ring r covers at least r cells in every direction
@@ -240,8 +243,28 @@
       cost[e] = t * f;
       if ((g.eFlags[e] & (fwdBit | bwdBit)) && g.eLen[e] > 5) minRate = Math.min(minRate, cost[e] / g.eLen[e]);
     }
-    modeCache[mode] = { P: P, cost: cost, time: time, fwdBit: fwdBit, bwdBit: bwdBit, hRate: minRate * 0.98 };
+    modeCache[mode] = { P: P, cost: cost, time: time, fwdBit: fwdBit, bwdBit: bwdBit, hRate: minRate * 0.98,
+      main: mainComponent(fwdBit | bwdBit) };
     return modeCache[mode];
+  }
+
+  // Vertices of the largest (undirected) component of the edges usable with this mask.
+  function mainComponent(mask) {
+    var g = G, n = g.nV, parent = new Int32Array(n), size = new Int32Array(n), v, e;
+    for (v = 0; v < n; v++) { parent[v] = v; size[v] = 1; }
+    function find(x) { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; }
+    for (e = 0; e < g.nE; e++) {
+      if (!(g.eFlags[e] & mask)) continue;
+      var a = find(g.eA[e]), b = find(g.eB[e]);
+      if (a === b) continue;
+      if (size[a] < size[b]) { var t = a; a = b; b = t; }
+      parent[b] = a; size[a] += size[b];
+    }
+    var best = 0;
+    for (v = 0; v < n; v++) if (parent[v] === v && size[v] > size[best]) best = v;
+    var main = new Uint8Array(n);
+    for (v = 0; v < n; v++) main[v] = find(v) === best ? 1 : 0;
+    return main;
   }
 
   function allowed(M, s) {
@@ -312,7 +335,7 @@
     var g = G;
     var fLat = Math.round(from[1] * 1e6), fLon = Math.round(from[0] * 1e6);
     var tLat = Math.round(to[1] * 1e6), tLon = Math.round(to[0] * 1e6);
-    var A = snap(fLat, fLon, M.P.vehicle), B = snap(tLat, tLon, M.P.vehicle);
+    var A = snap(fLat, fLon, M), B = snap(tLat, tLon, M);
     if (!A || A.dist > 1500) throw new Error("Start is outside the routing area (Chicago)");
     if (!B || B.dist > 1500) throw new Error("Destination is outside the routing area (Chicago)");
 
@@ -464,7 +487,7 @@
       if (toRb && !inRb) { text = "Enter the roundabout"; sign = 6; }
       else if (inRb && !toRb) { text = "Exit the roundabout" + (nm ? " onto " + nm : ""); sign = 6; }
       else if (inRb && toRb) { text = null; }
-      else if (junction && aa >= 35) {
+      else if (junction && aa >= 35 && !(aa < 60 && nm && nm === curName)) {
         var side = ang > 0 ? "right" : "left";
         if (aa > 150) { text = "Make a U-turn"; sign = 8; }
         else {
@@ -481,6 +504,13 @@
       last.distance += sg.len; last.time += sg.time;
     }
     instr[0].distance += first.len; instr[0].time += first.time;
+    // drop tiny steps (e.g. a 2 m jog between two path segments)
+    for (i = instr.length - 2; i >= 1; i--) {
+      if (instr[i].distance < 8 && instr[i].sign !== 6) {
+        instr[i - 1].distance += instr[i].distance; instr[i - 1].time += instr[i].time;
+        instr.splice(i, 1);
+      }
+    }
     while (instr.length > 1 && instr[instr.length - 1].distance < 3) {   // turn right at the destination
       var dropped = instr.pop();
       instr[instr.length - 1].distance += dropped.distance; instr[instr.length - 1].time += dropped.time;
