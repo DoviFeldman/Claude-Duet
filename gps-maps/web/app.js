@@ -252,19 +252,15 @@
     img.alt = "";
     img.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;";
     gl.parentNode.insertBefore(img, gl.nextSibling);
-    let busy = false, again = false, lastUrl = null, frames = 0;
+    let busy = false, again = false, frames = 0;
     function copy() {
       if (busy) { again = true; return; }
       busy = true;
-      gl.toBlob((blob) => {
-        if (blob) {
-          const url = URL.createObjectURL(blob);
-          img.onload = () => { if (lastUrl) URL.revokeObjectURL(lastUrl); lastUrl = url; };
-          img.src = url;
-          if (++frames === 1) console.log("GPSMAPS canvas mirror: first frame " + blob.size + " bytes");
-        }
-        setTimeout(() => { busy = false; if (again) { again = false; copy(); } }, 250);
-      }, "image/jpeg", 0.85);
+      try {
+        img.src = gl.toDataURL("image/jpeg", 0.85);
+        if (++frames % 50 === 1) console.log("GPSMAPS canvas mirror: frame " + frames);
+      } catch (e) { console.warn("GPSMAPS canvas mirror failed: " + e.message); }
+      setTimeout(() => { busy = false; if (again) { again = false; copy(); } }, 300);
     }
     map.on("render", copy);
     map.on("idle", copy);
@@ -272,6 +268,7 @@
   }
 
   // Diagnostics for CI: are tiles loaded, and does the canvas actually contain a map?
+  let lastRenderMsg = "";
   function logRenderState() {
     const src = Object.keys(map.getStyle().sources).filter((k) => map.getSource(k).type === "vector")[0];
     let n = -1, painted = -1;
@@ -285,8 +282,10 @@
       for (let i = 0; i < d.length; i += 4) seen[(d[i] >> 4) + "," + (d[i + 1] >> 4) + "," + (d[i + 2] >> 4)] = 1;
       painted = Object.keys(seen).length;
     } catch (err) { /* ignore */ }
-    console.log("GPSMAPS render: source=" + src + " road features=" + n + " canvas colours=" + painted +
-      " canvas=" + map.getCanvas().width + "x" + map.getCanvas().height + " zoom=" + map.getZoom().toFixed(1));
+    const msg = "GPSMAPS render: source=" + src + " road features=" + n + " canvas colours=" + painted +
+      " canvas=" + map.getCanvas().width + "x" + map.getCanvas().height + " zoom=" + map.getZoom().toFixed(1);
+    if (msg !== lastRenderMsg) console.log(msg);
+    lastRenderMsg = msg;
   }
 
   function setupLongPress() {
@@ -903,6 +902,6 @@
   init().then(startBrowserGeolocation).catch((e) => { console.error(e); toast("Map failed to start: " + e.message, 8000); });
   // Warm up the router in the background so the first route is instant.
   if (!CFG.routerUrl) setTimeout(() => Router.load().catch((e) => console.warn("router: " + e.message)), 1500);
-  window.addEventListener("hashchange", () => { if (map && map.loaded()) applyHashRoute(); });
+  window.addEventListener("hashchange", () => { if (document.body.classList.contains("map-ready")) applyHashRoute(); });
   if (Native && Native.onWebReady) Native.onWebReady();
 })();

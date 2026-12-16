@@ -148,6 +148,21 @@ function waitLog(re, ms, from) {
     const summary = await page.textContent("#sheetBody");
     check("route summary shows time and distance", /min/.test(summary) && /(mi|km|ft|m)\)/.test(summary), summary.slice(0, 80));
     await shot("03-route-quiet.png");
+    // diagnostics: what is on top at the map centre, and what does the GL canvas contain?
+    const diag = await page.evaluate(() => {
+      const c = window.__map.getCanvas();
+      const x = Math.round(c.clientWidth / 2), y = 300;
+      const el = document.elementFromPoint(x, y);
+      const t = document.createElement("canvas"); t.width = c.width; t.height = c.height;
+      const ctx = t.getContext("2d"); ctx.drawImage(c, 0, 0);
+      const dpr = c.width / c.clientWidth;
+      const px = Array.from(ctx.getImageData(Math.round(x * dpr), Math.round(y * dpr), 1, 1).data);
+      return { top: el && (el.tagName + "." + el.className), px, size: c.width + "x" + c.height,
+        css: c.clientWidth + "x" + c.clientHeight, rect: c.getBoundingClientRect().toJSON(), png: t.toDataURL("image/png") };
+    }).catch((e) => ({ error: e.message }));
+    if (diag.png) fs.writeFileSync(path.join(OUT, "03b-gl-canvas.png"), Buffer.from(diag.png.split(",")[1], "base64"));
+    delete diag.png;
+    console.log("   canvas diag: " + JSON.stringify(diag));
 
     for (const mode of ["fastest", "bike"]) {
       mark = logs.length;
