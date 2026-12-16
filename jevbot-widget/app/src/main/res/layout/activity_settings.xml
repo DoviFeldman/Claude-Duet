@@ -181,9 +181,6 @@
             style="@style/JevBot.Button.Tonal"
             android:layout_width="match_parent"
             android:layout_marginTop="12dp"
-            android:drawableStart="@drawable/ic_mic_tonal_small"
-            android:paddingStart="20dp"
-            android:paddingEnd="20dp"
             android:text="@string/settings_mic" />
     </LinearLayout>
 </ScrollView>
