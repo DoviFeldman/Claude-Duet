@@ -168,6 +168,7 @@ class VoiceService : Service() {
         fun recognizerComponent(context: Context): ComponentName? {
             val services = context.packageManager.queryIntentServices(Intent(RecognitionService.SERVICE_INTERFACE), 0)
                 .map { ComponentName(it.serviceInfo.packageName, it.serviceInfo.name) }
+            Log.i(TAG, "speech services: $services")
             if (services.isEmpty()) return null
             val chosen = Settings.Secure.getString(context.contentResolver, "voice_recognition_service")
                 ?.let { ComponentName.unflattenFromString(it) }

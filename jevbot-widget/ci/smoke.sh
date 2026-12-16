@@ -30,7 +30,7 @@ mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
 
 log() { echo "[smoke] $*"; }
-fail() { log "FAIL: $*"; adb exec-out screencap -p > "$OUT/zz-fail.png" 2>/dev/null || true; exit 1; }
+fail() { log "FAIL: $*"; adb logcat -d -s JevBotVoice:I | tail -20 || true; adb exec-out screencap -p > "$OUT/zz-fail.png" 2>/dev/null || true; exit 1; }
 shot() { adb exec-out screencap -p > "$OUT/$1" 2>/dev/null || true; }
 
 python3 ci/mock_jevbot.py --port "$PORT" --token "$TOKEN" --cf-id "$CF_ID" --cf-secret "$CF_SECRET" --log "$OUT/mock-requests.jsonl" > "$OUT/mock-server.log" 2>&1 &
@@ -224,7 +224,9 @@ check_no_crash
 
 # ---- 4. Mic, speech service but no mic permission: a note on the widget, no screen ----
 open_widget_host --ez com.jevbot.widget.extra.FAKE_RECOGNIZER true   # enables FakeRecognitionService
-adb shell dumpsys package "$PKG" | grep -q -A3 "enabledComponents" || fail "FakeRecognitionService not enabled"
+adb shell dumpsys package "$PKG" > "$OUT/dumpsys-package.txt"
+grep -A3 "enabledComponents" "$OUT/dumpsys-package.txt" || true
+grep -A3 "enabledComponents" "$OUT/dumpsys-package.txt" | grep -q FakeRecognitionService || fail "FakeRecognitionService not enabled"
 wait_for_text "$PKG:id/widget_btn_mic" 20 ui-widget-before-perm.xml || fail "widget not shown"
 tap_widget widget_btn_mic
 wait_for_text "Microphone not allowed" 20 ui-mic-no-permission.xml || { check_no_crash || true; fail "no 'microphone not allowed' note"; }
