@@ -43,11 +43,15 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           build-root-directory: jevbot-widget
+          # Also save the dependency cache from this branch (default: only from main), to spare Maven Central.
+          cache-read-only: false
 
       - name: Unit tests, debug + release APKs
         run: |
           chmod +x gradlew
-          ./gradlew --stacktrace testDebugUnitTest assembleDebug assembleRelease
+          # One retry: Maven Central sometimes answers 429 Too Many Requests to shared runners.
+          ./gradlew --stacktrace testDebugUnitTest assembleDebug assembleRelease \
+            || { echo "retrying in 60 s"; sleep 60; ./gradlew --stacktrace testDebugUnitTest assembleDebug assembleRelease; }
 
       - name: Android lint (report only)
         continue-on-error: true
