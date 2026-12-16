@@ -4,6 +4,7 @@ import android.app.Activity
 import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Bundle
 import android.widget.LinearLayout
@@ -17,6 +18,9 @@ import android.widget.TextView
  *
  * Binding without the "Allow app to create widgets" prompt needs `adb shell appwidget grantbind --package
  * com.jevbot.widget` first. The widget id is kept, so relaunching shows the same (updated) widget.
+ *
+ * Extra EXTRA_FAKE_SPEECH (boolean) turns the debug-only FakeSpeechActivity on or off. An app may change its own
+ * components; on Android 9 the adb shell may not (`pm enable` is refused), so the test goes through here.
  */
 class WidgetHostTestActivity : Activity() {
     private lateinit var host: AppWidgetHost
@@ -24,6 +28,14 @@ class WidgetHostTestActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         host = AppWidgetHost(applicationContext, HOST_ID)
+        if (intent.hasExtra(EXTRA_FAKE_SPEECH)) {
+            val on = intent.getBooleanExtra(EXTRA_FAKE_SPEECH, false)
+            packageManager.setComponentEnabledSetting(
+                ComponentName(this, FakeSpeechActivity::class.java),
+                if (on) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                PackageManager.DONT_KILL_APP,
+            )
+        }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.rgb(0x3b, 0x5b, 0x7a)) // a "wallpaper", so the translucent widget is visible
@@ -69,5 +81,6 @@ class WidgetHostTestActivity : Activity() {
 
     companion object {
         private const val HOST_ID = 4242
+        const val EXTRA_FAKE_SPEECH = "com.jevbot.widget.extra.FAKE_SPEECH"
     }
 }

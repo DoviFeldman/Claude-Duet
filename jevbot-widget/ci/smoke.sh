@@ -10,7 +10,7 @@
 #      chat id + Bearer token, the reply is stored for the widget.
 #   3. the bound widget now shows that reply (updateAll -> RemoteViews -> host).
 #   4. mic with no speech recognizer on the device: no crash, the dialog falls back to the keyboard.
-#   5. mic with a recognizer (debug-only FakeSpeechActivity, enabled with `pm enable`): tap the widget's
+#   5. mic with a recognizer (debug-only FakeSpeechActivity, enabled by the app itself): tap the widget's
 #      mic button, the "heard" text reaches the mock, its reply shows in the dialog and then on the widget.
 #   6. type a message with `adb shell input` + Enter (warning only unless STRICT_TYPED=1).
 # Screenshots, UI dumps, dumpsys appwidget, mock requests and logcat go to $OUT.
@@ -132,8 +132,8 @@ print("[smoke] PASS: mock got", body, "with bearer token")
 PY
 }
 
-open_widget_host() {
-  adb shell "am start -W --activity-clear-task -n $PKG/.WidgetHostTestActivity" >/dev/null
+open_widget_host() {   # extra args go to `am start`
+  adb shell "am start -W --activity-clear-task -n $PKG/.WidgetHostTestActivity $*" >/dev/null
 }
 
 # ---- 1. Add the widget (AppWidgetHost + AppWidgetManager.bindAppWidgetIdIfAllowed) ----
@@ -193,8 +193,8 @@ adb shell input keyevent 4 || true   # hide keyboard
 adb shell input keyevent 4 || true   # close dialog
 
 # ---- 5. Mic with a recognizer: widget mic button -> voice text -> JevBot -> reply ----
-adb shell pm enable "$PKG/.FakeSpeechActivity"
-open_widget_host
+open_widget_host --ez com.jevbot.widget.extra.FAKE_SPEECH true   # enables FakeSpeechActivity
+adb shell dumpsys package "$PKG" | grep -q -A2 "enabledComponents" || fail "FakeSpeechActivity not enabled"
 wait_for_text "$PKG:id/widget_btn_mic" 30 ui-widget-before-mic.xml || fail "widget not shown before mic tap"
 read -r MX MY < <(center_of "$PKG:id/widget_btn_mic" "$OUT/ui-widget-before-mic.xml")
 log "tapping widget mic at $MX,$MY"
@@ -205,9 +205,8 @@ wait_for_text "$EXPECT_V" 60 ui-voice-reply.xml || { check_no_crash || true; fai
 shot 05-mic-reply.png
 check_mock_got "$VOICE"
 log "PASS: widget mic -> recognized text -> JevBot -> reply in dialog"
-adb shell pm disable "$PKG/.FakeSpeechActivity" >/dev/null || true
 adb shell input keyevent 4 || true
-open_widget_host
+open_widget_host --ez com.jevbot.widget.extra.FAKE_SPEECH false
 wait_for_text "$EXPECT_V" 30 ui-widget-voice.xml || fail "widget did not update with the voice reply"
 shot 06-widget-after-voice.png
 log "PASS: widget shows the voice reply"

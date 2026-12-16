@@ -2,7 +2,7 @@
 <!-- Debug build only (the release APK has none of this):
      - export the dialog so the CI smoke test can start it with `adb shell am start`;
      - a tiny AppWidgetHost activity that binds and shows the real widget, like a launcher;
-     - a fake voice-input screen, disabled until the smoke test enables it with `pm enable`. -->
+     - a fake voice-input screen, disabled until the smoke test enables it (via WidgetHostTestActivity). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <application>

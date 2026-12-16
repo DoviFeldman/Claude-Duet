@@ -107,7 +107,7 @@ the host as seen from the emulator). Then:
    mock got exactly `{"chat", "text"}` with the right chat id and Bearer token, the reply is stored.
 3. **Widget updated:** the bound widget now shows the question and the reply.
 4. **Mic, no recognizer** (the emulator has none): no crash, the dialog falls back to typing.
-5. **Mic, with a recognizer:** a debug-only `FakeSpeechActivity` (disabled until the test runs `pm enable`)
+5. **Mic, with a recognizer:** a debug-only `FakeSpeechActivity` (disabled until the test switches it on through the debug host activity)
    answers `ACTION_RECOGNIZE_SPEECH` like Google/Samsung voice input would. The test taps the widget's mic
    button; the "heard" text must reach the mock and its reply must show in the dialog, then on the widget.
 6. **Typed:** types a message with `adb shell input` and presses Enter (warning only, unless `STRICT_TYPED=1`).
