@@ -77,6 +77,14 @@ render=0
 if web_log | grep "GPSMAPS render:" | tail -1 | grep -qE "road features=[1-9][0-9]* canvas colours=([5-9]|[1-9][0-9]+) "; then render=1; fi
 sleep 8 # let the tiles render
 adb exec-out screencap -p > "$OUT/01-map-location.png" || true
+# The screenshot itself must show a map: count colours in the map area (left of the
+# buttons, between the search bar and the GPS chip). A blank map has only a handful.
+colours=0
+if command -v convert >/dev/null; then
+  colours=$(convert "$OUT/01-map-location.png" -crop 850x1000+0+300 +repage -format %k info: 2>/dev/null || echo 0)
+fi
+echo "map area colours on screen: $colours"
+[ "${colours:-0}" -ge 60 ] || render=0
 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb shell cat /sdcard/ui.xml > "$OUT/ui-dump.xml" 2>/dev/null || true
 
 echo "== opening route $ROUTE"

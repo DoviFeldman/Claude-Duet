@@ -210,6 +210,7 @@
       canvasContextAttributes: { preserveDrawingBuffer: true, antialias: false }
     });
     window.__map = map; // for debugging / tests
+    if (CFG.canvasMirror || /[?&]mirror=1/.test(location.search)) setupCanvasMirror();
     map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-left");
     map.addControl(new maplibregl.ScaleControl({ unit: imperial() ? "imperial" : "metric" }), "bottom-left");
 
@@ -233,6 +234,28 @@
     map.on("contextmenu", (e) => dropPin(e.lngLat));
     setupLongPress();
     updateDrawerStatus();
+  }
+
+  // Android emulator workaround: its GPU emulation draws WebGL fine but the old stock
+  // WebView never puts the WebGL canvas on screen. Copy every frame into a 2D canvas on
+  // top of it. Only enabled by the Android app on emulators (WebBridge.getConfig).
+  function setupCanvasMirror() {
+    const gl = map.getCanvas();
+    const mirror = document.createElement("canvas");
+    mirror.className = "map-mirror";
+    mirror.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;";
+    gl.parentNode.insertBefore(mirror, gl.nextSibling);
+    const ctx = mirror.getContext("2d");
+    let pending = false;
+    function copy() {
+      pending = false;
+      if (mirror.width !== gl.width || mirror.height !== gl.height) { mirror.width = gl.width; mirror.height = gl.height; }
+      mirror.style.width = gl.style.width || gl.clientWidth + "px";
+      mirror.style.height = gl.style.height || gl.clientHeight + "px";
+      try { ctx.drawImage(gl, 0, 0); } catch (e) { /* ignore */ }
+    }
+    map.on("render", () => { if (!pending) { pending = true; requestAnimationFrame(copy); } });
+    console.log("GPSMAPS canvas mirror on");
   }
 
   // Diagnostics for CI: are tiles loaded, and does the canvas actually contain a map?

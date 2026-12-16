@@ -29,12 +29,25 @@ const PLACES = [
   { name: "Millennium Park Station", city: "Chicago", state: "Illinois", country: "United States", lon: -87.6243, lat: 41.8843 }
 ];
 
+// a street-grid-like set of lines around Chicago so stubbed maps have visible content
+function stubGrid() {
+  const f = [];
+  for (let i = 0; i <= 60; i++) {
+    const lon = -87.95 + i * 0.0075, lat = 41.65 + i * 0.0065;
+    f.push({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [[lon, 41.6], [lon, 42.05]] } });
+    f.push({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: [[-88, lat], [-87.5, lat]] } });
+  }
+  return { type: "FeatureCollection", features: f };
+}
+
 async function stub(context) {
   await context.route("https://tiles.openfreemap.org/**", (route) => {
     const u = route.request().url();
     if (u.includes("/styles/")) {
       return route.fulfill({ contentType: "application/json", body: JSON.stringify({
-        version: 8, name: "stub", sources: {}, layers: [{ id: "bg", type: "background", paint: { "background-color": "#eef0e6" } }] }) });
+        version: 8, name: "stub", sources: { grid: { type: "geojson", data: stubGrid() } },
+        layers: [{ id: "bg", type: "background", paint: { "background-color": "#eef0e6" } },
+          { id: "grid", type: "line", source: "grid", paint: { "line-color": "#f5c26b", "line-width": 3 } }] }) });
     }
     if (/\/planet$/.test(u)) {
       return route.fulfill({ contentType: "application/json", body: JSON.stringify({
@@ -62,7 +75,11 @@ function waitLog(re, ms, from) {
 }
 
 (async () => {
-  const browser = await chromium.launch({ args: ["--use-gl=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+  // full Chromium in new headless mode (closer to a real browser than the headless shell)
+  const browser = await chromium.launch({
+    channel: process.env.PW_CHANNEL || undefined,
+    args: ["--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--force-gpu-mem-available-mb=2048"]
+  });
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
     geolocation: HERE, permissions: ["geolocation"], locale: "en-US",

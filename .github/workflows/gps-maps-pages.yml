@@ -61,7 +61,7 @@ jobs:
         run: |
           python3 -m http.server 8765 --directory "$GITHUB_WORKSPACE/_site" >/dev/null 2>&1 &
           sleep 1
-          BASE_URL=http://localhost:8765/ OUT=out-local node e2e.js
+          BASE_URL=http://localhost:8765/ OUT=out-local PW_CHANNEL=chromium node e2e.js
           # the MapLibre 1.15 engine + built-in style used by old WebViews
           BASE_URL="http://localhost:8765/?legacy=1" OUT=out-local/legacy node e2e.js
 
@@ -139,7 +139,7 @@ jobs:
         working-directory: gps-maps/tests
         env:
           BASE_URL: ${{ needs.deploy.outputs.page_url }}
-        run: OUT=out-live node e2e.js
+        run: OUT=out-live PW_CHANNEL=chromium node e2e.js
 
       - name: Screenshots to log
         if: always()
