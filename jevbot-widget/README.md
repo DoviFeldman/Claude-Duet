@@ -94,7 +94,7 @@ GitHub Actions does all of this (`.github/workflows/jevbot-widget.yml` at the re
 | --- | --- |
 | `build` | Validates the Gradle wrapper, runs JVM unit tests (`JevBotClientTest`), builds the debug and release APKs, runs Android lint (report only), uploads `jevbot-widget-apk` and the reports |
 | `smoke` | Starts an Android 9 / API 28 emulator (`reactivecircus/android-emulator-runner`, KVM on), runs `ci/smoke.sh`, uploads screenshots, UI dumps and logcat as `smoke-test-results` |
-| `release` | On `jevbot-widget-v*` tags: a GitHub Release with both APKs |
+| `release` | On a pushed `jevbot-widget-v*` tag, or **Actions → JevBot widget → Run workflow** with `release_tag` (e.g. `jevbot-widget-v0.1`): a GitHub Release with both APKs |
 
 `ci/smoke.sh` starts `ci/mock_jevbot.py` (a stand-in for JevBot's `/chat` that requires a token). It installs
 the debug APK and writes the app's settings through `run-as` (bot URL `http://10.0.2.2:8099/chat`, which is

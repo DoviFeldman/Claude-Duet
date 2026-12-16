@@ -13,6 +13,11 @@ on:
       - "jevbot-widget/**"
       - ".github/workflows/jevbot-widget.yml"
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Make a GitHub Release with this tag (e.g. jevbot-widget-v0.1) from the chosen branch; empty = just build and test"
+        required: false
+        default: ""
 
 concurrency:
   group: jevbot-widget-${{ github.ref }}
@@ -138,8 +143,8 @@ jobs:
   release:
     name: GitHub Release
     needs: [build, smoke]
-    # On a jevbot-widget-v* tag: pushed, or made with `gh release create` (then re-run with workflow_dispatch if needed).
-    if: startsWith(github.ref, 'refs/tags/jevbot-widget-v')
+    # On a pushed jevbot-widget-v* tag, or "Run workflow" with release_tag set (the tag is then created at this commit).
+    if: startsWith(github.ref, 'refs/tags/jevbot-widget-v') || (github.event_name == 'workflow_dispatch' && startsWith(inputs.release_tag, 'jevbot-widget-v'))
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -154,8 +159,9 @@ jobs:
 
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
-          name: JevBot widget ${{ github.ref_name }}
+          tag_name: ${{ inputs.release_tag || github.ref_name }}
+          target_commitish: ${{ github.sha }}
+          name: JevBot widget ${{ inputs.release_tag || github.ref_name }}
           body: |
             Android home-screen widget for JevBot. Built from ${{ github.sha }} and smoke-tested on an Android 9 (API 28) emulator.
 
