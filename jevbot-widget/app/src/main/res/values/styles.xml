@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Parent of the JevBot.* styles below (dotted names inherit from it). -->
+    <style name="JevBot" />
+
     <style name="JevBot.Card">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
