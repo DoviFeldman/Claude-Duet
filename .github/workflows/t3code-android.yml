@@ -65,7 +65,8 @@ jobs:
           AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
           if [ -f official/official-upstream.apk ]; then
             "$AAPT" dump badging official/official-upstream.apk > official/badging.txt || true
-            grep -E "^(package|sdkVersion|targetSdkVersion|native-code)" official/badging.txt | tee -a "$GITHUB_STEP_SUMMARY"
+            grep -vE "^(application-label-|application-icon-|locales|densities)" official/badging.txt | head -60 | tee -a "$GITHUB_STEP_SUMMARY"
+            unzip -l official/official-upstream.apk | grep -E "lib/|\.so$" | awk '{print $4}' | cut -d/ -f1-2 | sort | uniq -c
           fi
       - uses: actions/upload-artifact@v4
         with:
@@ -201,6 +202,14 @@ jobs:
           disable-animations: true
           script: bash t3code-android/scripts/ci-emulator.sh
 
+      # Artifacts need blob storage; also dump the key screenshots into the log as base64.
+      - name: Screenshots as base64 (log)
+        if: always()
+        run: |
+          for f in emulator-artifacts/*/screen-*.png; do
+            [ -f "$f" ] || continue
+            echo "=====BEGIN $f"; base64 -w0 "$f"; echo; echo "=====END $f"
+          done
       - name: Upload screenshots and logcat
         if: always()
         uses: actions/upload-artifact@v4
