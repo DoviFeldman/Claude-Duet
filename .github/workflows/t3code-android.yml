@@ -69,6 +69,14 @@ jobs:
       - name: Inspect APK manifest
         run: |
           AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          if [ -f official/official-upstream.apk ]; then
+            echo "== Clerk / relay config embedded in the official APK (assets/app.config)"
+            unzip -p official/official-upstream.apk assets/app.config | node -e '
+              let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const c=JSON.parse(s);
+              console.log(JSON.stringify({package:c.android?.package,version:c.version,clerk:c.extra?.clerk,relay:c.extra?.relay,
+                googleClientIds:Object.keys(c.extra||{}).filter(k=>k.includes("GOOGLE"))},null,2));});' | tee -a "$GITHUB_STEP_SUMMARY" || true
+            unzip -l official/official-upstream.apk | grep -iE "integrity|google-services|assetlinks" || true
+          fi
           for f in official/*.apk; do
             echo "== $f"; "$AAPT" dump xmltree --file AndroidManifest.xml "$f" | grep -iE "minSdkVersion|targetSdkVersion|uses-feature|required" | head -20
           done | tee -a official/manifest-sdk.txt
@@ -223,6 +231,7 @@ jobs:
         env:
           PATCHED_APK: apk/t3code-android9.apk
           OFFICIAL_APK: official/official-upstream.apk
+          CONNECT: "1"
           T3_LOG: ${{ runner.temp }}/t3.log
           ARTIFACT_DIR: emulator-artifacts
         with:
@@ -239,7 +248,7 @@ jobs:
       - name: Screenshots as base64 (log)
         if: always()
         run: |
-          for f in emulator-artifacts/patched-android9/screen-30s.png emulator-artifacts/patched-android9/screen-90s.png emulator-artifacts/pairing/screen-*.png; do
+          for f in emulator-artifacts/patched-android9/screen-30s.png emulator-artifacts/patched-android9/screen-90s.png emulator-artifacts/connect/screen-*.png emulator-artifacts/pairing/screen-*.png; do
             [ -f "$f" ] || continue
             echo "=====BEGIN $f"; base64 -w0 "$f"; echo; echo "=====END $f"
           done
@@ -334,6 +343,8 @@ jobs:
             apk/t3code-android9.apk
             apk/agentview-debug.apk
           body: |
-            Official T3 Code mobile app (pingdotgg/t3code@${{ env.T3CODE_SHA }}) rebuilt with the patches in
-            `t3code-android/patches`, tested on an Android 9 (API 28) emulator. Unofficial community build.
-            See t3code-android/README.md.
+            Official T3 Code mobile app (pingdotgg/t3code@${{ env.T3CODE_SHA }}) rebuilt for Android 9 with
+            T3 Connect enabled (upstream's public Clerk/relay config from `.env.example`), package
+            `com.t3tools.t3code`. Tested on an Android 9 (API 28) emulator: launch, T3 Connect sign-in screen,
+            direct pairing with `t3 serve`. Uninstall any Play Store copy first (different signing key).
+            Unofficial community build. See t3code-android/README.md.

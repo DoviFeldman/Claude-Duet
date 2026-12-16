@@ -17,25 +17,7 @@ dump() {
   cp "$T3_LOG" "$OUT/t3-server.log" 2>/dev/null || true
 }
 
-ui() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb exec-out cat /sdcard/ui.xml 2>/dev/null | tr '>' '\n'; }
-# tap the first node whose text or content-desc equals $1
-tap() {
-  local line bounds x1 y1 x2 y2
-  line=$(ui | grep -E "(text|content-desc)=\"$1\"" | head -1)
-  [[ -n "$line" ]] || return 1
-  bounds=$(grep -o 'bounds="[^"]*"' <<<"$line" | grep -o '[0-9]\+' | tr '\n' ' ')
-  read -r x1 y1 x2 y2 <<<"$bounds"
-  adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
-}
-wait_tap() { # $1 label, $2 timeout
-  local deadline=$((SECONDS + $2))
-  while (( SECONDS < deadline )); do tap "$1" && return 0; sleep 2; done
-  return 1
-}
-hide_keyboard() { # BACK only while the IME is up, so it never leaves the screen
-  if adb shell dumpsys input_method | grep -q "mInputShown=true"; then adb shell input keyevent 4; sleep 2; fi
-}
-texts() { ui | grep -oE '(text|content-desc)="[^"]+"' | cut -d'"' -f2 | paste -sd'|' -; }
+source "$(dirname "$0")/ui-lib.sh"
 
 TOKEN=$(grep -aoE 'token=[A-Za-z0-9_.~-]+' "$T3_LOG" | head -1 | cut -d= -f2)
 [[ -n "$TOKEN" ]] || fail "no pairing token in server log"
@@ -43,7 +25,8 @@ log "server token found (${#TOKEN} chars)"
 
 adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
 sleep 3
-wait_tap "Add environment" 30 || fail "no 'Add environment' button. Screen: $(texts)"
+# With T3 Connect enabled a fresh install opens on Welcome ("Connect locally instead").
+wait_tap "(Add environment|Connect locally instead)" 30 || fail "no 'Add environment' button. Screen: $(texts)"
 sleep 3
 adb exec-out screencap -p > "$OUT/screen-1-form.png"
 log "form: $(texts)"
