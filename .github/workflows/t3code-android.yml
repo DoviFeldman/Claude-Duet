@@ -310,7 +310,7 @@ jobs:
   release:
     name: GitHub Release
     needs: [emulator-test, build-wrapper]
-    if: github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && needs.emulator-test.result == 'success'
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && needs.emulator-test.result == 'success' && needs.build-wrapper.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
