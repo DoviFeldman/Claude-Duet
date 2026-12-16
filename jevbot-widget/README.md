@@ -9,6 +9,9 @@ without opening Telegram. Everything happens on the widget, with no popups:
   dialog frame, so the widget stays visible behind it. Press Send (or Enter) and the bar closes. The reply shows
   on the widget. (A widget can't hold a text field itself on any Android version, so this is the smallest option.)
 - The widget always shows your last question and JevBot's last reply. Tapping the reply opens the text bar too.
+- Looks: one rounded card with a status pill ("Listening…", "Thinking…", or a voice problem) and the reply
+  (up to 4 lines). It follows the phone's light/dark mode. Resize it: at about 2x1 it switches to a compact
+  layout (one line and the two buttons). The default size is 4x2.
 
 - Kotlin, plain Android framework only: no AndroidX, no Google Play Services. The APK is tiny.
 - minSdk 26 (Android 8), targetSdk 34. Built for a Samsung Galaxy S10 on Android 9.
@@ -144,6 +147,8 @@ Bearer token. The script installs the debug APK and writes the app's settings th
    the widget shows "Listening…", the heard text reaches the mock, and the reply shows on the widget. The widget
    host stays in front the whole time, and the service stops afterwards.
 6. **Settings:** the Cloudflare fields are shown, and **Test connection** (`/help`) gets through the mock.
+7. **Looks:** the compact 2x1 layout is used at 2x1; then dark mode (`cmd uimode night yes`) screenshots of
+   the full and compact widget, the input bar and settings.
 
 Screenshots of every step, UI dumps, `dumpsys` output, the mock's requests and logcat are uploaded as
 `smoke-test-results`. They are also printed base64 in the job log.
