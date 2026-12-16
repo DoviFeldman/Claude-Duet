@@ -272,6 +272,8 @@ TX=""; TY=""
 read -r TX TY < <(center_of "$PKG:id/settings_test" "$OUT/ui-settings.xml" 2>/dev/null) || true
 if [ -n "$TX" ]; then
   adb shell input tap "$TX" "$TY"
+  sleep 2
+  adb shell input swipe 540 1500 540 600 300   # the result line is below the buttons
   wait_for_text "Connected. JevBot said" 30 ui-settings-test.xml || fail "Test connection failed"
   shot 11-settings-test.png
   check_mock_got "/help"
