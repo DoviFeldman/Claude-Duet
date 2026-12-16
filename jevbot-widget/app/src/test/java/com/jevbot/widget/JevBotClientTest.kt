@@ -1,41 +1,79 @@
 package com.jevbot.widget
 
-import com.sun.net.httpserver.HttpServer
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.net.InetSocketAddress
+import java.io.ByteArrayOutputStream
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import kotlin.concurrent.thread
 
+/**
+ * Runs JevBotClient against a tiny local HTTP server (plain ServerSocket: com.sun.net.httpserver is not on
+ * the Android unit-test compile classpath) that answers like JevBot's chat bridge.
+ */
 class JevBotClientTest {
-    private lateinit var server: HttpServer
-    private var lastBody: String = ""
-    private var lastAuth: String? = null
-    private var lastPath: String = ""
-    private var status = 200
-    private var response = """{"reply":"pong","ms":12}"""
+    private lateinit var server: ServerSocket
+    @Volatile private var lastBody: String = ""
+    @Volatile private var lastAuth: String? = null
+    @Volatile private var lastPath: String = ""
+    @Volatile private var status = 200
+    @Volatile private var response = """{"reply":"pong","ms":12}"""
 
-    private val base get() = "http://127.0.0.1:${server.address.port}"
+    private val base get() = "http://127.0.0.1:${server.localPort}"
 
     @Before
     fun start() {
-        server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/") { ex ->
-            lastPath = ex.requestURI.path
-            lastAuth = ex.requestHeaders.getFirst("Authorization")
-            lastBody = ex.requestBody.readBytes().toString(Charsets.UTF_8)
-            val bytes = response.toByteArray(Charsets.UTF_8)
-            ex.sendResponseHeaders(status, if (bytes.isEmpty()) -1 else bytes.size.toLong())
-            if (bytes.isNotEmpty()) ex.responseBody.use { it.write(bytes) }
-            ex.close()
+        server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        val s = server
+        thread(isDaemon = true) {
+            while (!s.isClosed) {
+                val c = try { s.accept() } catch (e: Exception) { break }
+                c.use { handle(it) }
+            }
         }
-        server.start()
+    }
+
+    private fun handle(c: Socket) {
+        val input = c.getInputStream()
+        // Headers, byte by byte up to the blank line.
+        val head = ByteArrayOutputStream()
+        while (true) {
+            val b = input.read()
+            if (b < 0) break
+            head.write(b)
+            val h = head.toByteArray()
+            if (h.size >= 4 && h[h.size - 4] == '\r'.code.toByte() && h[h.size - 3] == '\n'.code.toByte() &&
+                h[h.size - 2] == '\r'.code.toByte() && h[h.size - 1] == '\n'.code.toByte()) break
+        }
+        val lines = head.toString("UTF-8").split("\r\n")
+        lastPath = lines.first().split(" ").getOrElse(1) { "" }
+        val headers = lines.drop(1).filter { it.contains(":") }
+            .associate { it.substringBefore(":").trim().lowercase() to it.substringAfter(":").trim() }
+        lastAuth = headers["authorization"]
+        val len = headers["content-length"]?.toInt() ?: 0
+        val body = ByteArray(len)
+        var read = 0
+        while (read < len) {
+            val n = input.read(body, read, len - read)
+            if (n < 0) break
+            read += n
+        }
+        lastBody = String(body, 0, read, Charsets.UTF_8)
+        val bytes = response.toByteArray(Charsets.UTF_8)
+        val out = c.getOutputStream()
+        out.write(("HTTP/1.1 $status X\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\n" +
+            "Connection: close\r\n\r\n").toByteArray(Charsets.UTF_8))
+        out.write(bytes)
+        out.flush()
     }
 
     @After
-    fun stop() = server.stop(0)
+    fun stop() = server.close()
 
     @Test
     fun sendsChatAndTextAndParsesReply() {
@@ -82,8 +120,8 @@ class JevBotClientTest {
 
     @Test
     fun reportsNetworkError() {
-        val port = server.address.port
-        server.stop(0)
+        val port = server.localPort
+        server.close()
         val r = JevBotClient(connectTimeoutMs = 2000).send("http://127.0.0.1:$port/chat", "", "c", "x")
         assertTrue(r.toString(), r is JevBotClient.Result.Error && r.message.startsWith("Network error"))
         start() // so @After has something to stop
