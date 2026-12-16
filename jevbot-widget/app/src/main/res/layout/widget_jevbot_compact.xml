@@ -12,6 +12,7 @@
 
     <LinearLayout
         android:id="@+id/widget_reply_area"
+        android:defaultFocusHighlightEnabled="false"
         android:layout_width="0dp"
         android:layout_height="match_parent"
         android:layout_weight="1"
@@ -24,7 +25,7 @@
             android:layout_height="wrap_content"
             android:drawablePadding="6dp"
             android:ellipsize="end"
-            android:maxLines="2"
+            android:maxLines="1"
             android:textColor="@color/widget_on_surface"
             android:lineSpacingExtra="1dp"
             android:textSize="13sp" />
@@ -32,6 +33,7 @@
 
     <ImageButton
         android:id="@+id/widget_btn_text"
+        android:defaultFocusHighlightEnabled="false"
         android:layout_width="34dp"
         android:layout_height="34dp"
         android:layout_marginStart="6dp"
@@ -43,6 +45,7 @@
 
     <ImageButton
         android:id="@+id/widget_btn_mic"
+        android:defaultFocusHighlightEnabled="false"
         android:layout_width="42dp"
         android:layout_height="42dp"
         android:layout_marginStart="6dp"
