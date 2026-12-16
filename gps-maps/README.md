@@ -7,7 +7,7 @@ GitHub Pages, and routing runs in the browser on a road graph built by GitHub Ac
 | Part | What it is |
 |---|---|
 | `web/` | PWA built on MapLibre GL JS with OpenStreetMap vector tiles (OpenFreeMap online, or your own PMTiles extract). It has a search box (Photon, Nominatim fallback, biased to Chicago), a blue location dot with accuracy circle, A→B routing with a turn list ("Quiet & straight", "Fastest", "Bike") and "download area for offline". |
-| `graph/` | `build_graph.py` turns an OSM extract into a compact road graph (`web/data/chicago-graph.bin.gz`, built in CI). `web/router-worker.js` loads it and runs A* in a Web Worker. |
+| `graph/` | `build_graph.py` turns an OSM extract into a compact road graph (`web/data/chicago-graph.gmg`, built in CI). `web/router-worker.js` loads it and runs A* in a Web Worker. |
 | `router/` | Docker Compose stack: **GraphHopper** with a *quiet roads + few turns* car profile, and **nginx**, which serves the web app, the `/api` router and the `/tiles` map file. Setup is one command. |
 | `android/` | Native Kotlin app (minSdk 26, targetSdk 34). It uses **GPS_PROVIDER only**: no Play Services, no FusedLocation, no AndroidX, no dependencies. It shows the bundled web app in a WebView and feeds it native GPS fixes. It also has offline PMTiles maps, a Settings screen and a home-screen widget (lat/lon, accuracy, satellites). |
 | `../.github/workflows/gps-maps*.yml` | `gps-maps-graph.yml` builds the road graph, `gps-maps-pages.yml` deploys the web app to GitHub Pages and tests it in headless Chromium, `gps-maps.yml` builds the APK, runs an emulator smoke test on API 28 and attaches the APK to the `gps-maps-v0.1` release. |
@@ -40,15 +40,15 @@ How routing works without a server:
 * Old browsers (e.g. the never-updated WebView of an Android 9 emulator) get MapLibre 1.15 and a
   built-in Google-like style instead of MapLibre 5; see `web/boot.js`.
 
-Run it locally: `cd web && python3 -m http.server 8000`. Without `web/data/chicago-graph.bin.gz`
+Run it locally: `cd web && python3 -m http.server 8000`. Without `web/data/chicago-graph.gmg`
 routing reports "road graph: HTTP 404"; get the file from the `chicago-graph` artifact of a
 CI run, or build it:
 
 ```bash
 pip install osmium
 curl -LO https://download.bbbike.org/osm/bbbike/Chicago/Chicago.osm.pbf
-python3 graph/build_graph.py Chicago.osm.pbf web/data/chicago-graph.bin.gz
-node graph/test/test_router.js web/data/chicago-graph.bin.gz   # sanity check
+python3 graph/build_graph.py Chicago.osm.pbf web/data/chicago-graph.gmg
+node graph/test/test_router.js web/data/chicago-graph.gmg   # sanity check
 ```
 
 Browser test: `cd tests && npm i playwright && BASE_URL=http://localhost:8000/ node e2e.js`
@@ -223,7 +223,7 @@ Ways to speed it up without Google:
 
 ```
 web/                 PWA (no build step). vendor/ = MapLibre GL 5 (+1.15 in legacy/), pmtiles, protomaps basemaps, fflate
-  router-worker.js   in-browser router (A* on data/chicago-graph.bin.gz, built by CI)
+  router-worker.js   in-browser router (A* on data/chicago-graph.gmg, built by CI)
 graph/               build_graph.py (OSM -> graph), test/ (router test, synthetic grid)
 tests/e2e.js         Playwright browser test
   assets/            bundled glyphs (Noto Sans, Latin/Greek/Cyrillic) + sprites for PMTiles style

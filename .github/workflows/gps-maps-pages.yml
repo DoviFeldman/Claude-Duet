@@ -62,10 +62,12 @@ jobs:
           python3 -m http.server 8765 --directory "$GITHUB_WORKSPACE/_site" >/dev/null 2>&1 &
           sleep 1
           BASE_URL=http://localhost:8765/ OUT=out-local node e2e.js
+          # the MapLibre 1.15 engine + built-in style used by old WebViews
+          BASE_URL="http://localhost:8765/?legacy=1" OUT=out-local/legacy node e2e.js
 
       - name: Screenshots to log
         if: always()
-        run: bash gps-maps/tests/log-images.sh gps-maps/tests/out-local
+        run: bash gps-maps/tests/log-images.sh gps-maps/tests/out-local gps-maps/tests/out-local/legacy
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -97,6 +99,11 @@ jobs:
         id: deployment
         uses: actions/deploy-pages@v4
 
+      - name: Explain how to enable Pages
+        if: failure()
+        run: |
+          echo "::error::GitHub Pages could not be enabled or deployed with the workflow token. A repo admin must open Settings > Pages and set Source = GitHub Actions (private repositories need a paid plan; otherwise make the repo public). If the github-pages environment only allows the default branch, add this branch under Settings > Environments > github-pages, or merge to main. Then re-run this workflow."
+
   verify:
     name: Verify live Pages URL
     needs: deploy
@@ -116,7 +123,7 @@ jobs:
           done
           curl -fsS "$URL" | grep -q "GPS Maps"
           curl -fsS -o /dev/null -w 'router-worker.js %{http_code} %{size_download} bytes\n' "${URL}router-worker.js"
-          curl -fsS -o /dev/null -w 'graph %{http_code} %{size_download} bytes\n' "${URL}data/chicago-graph.bin.gz"
+          curl -fsS -o /dev/null -w 'graph %{http_code} %{size_download} bytes\n' "${URL}data/chicago-graph.gmg"
 
       - uses: actions/setup-node@v4
         with:

@@ -18,6 +18,11 @@
     if (gl) {
       var ext = gl.getExtension("WEBGL_debug_renderer_info");
       info = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+      try { // can it actually draw? clear to red and read back one pixel
+        gl.clearColor(1, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+        var px = new Uint8Array(4); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        info += " readback=" + px[0] + "," + px[1] + "," + px[2];
+      } catch (e) { info += " readback-error"; }
     }
     console.log("GPSMAPS engine=" + (legacy ? "maplibre-1.15" : "maplibre-5") + " webgl=" + info + " ua=" + navigator.userAgent);
   })();

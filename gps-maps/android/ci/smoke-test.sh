@@ -69,7 +69,7 @@ FEEDER=$!
 
 map=0; dot=0; graph=0; route=0
 wait_log "GPSMAPS map loaded" 90 && map=1
-wait_log "GPSMAPS first fix 41.87500,-87.62500" 60 && dot=1
+wait_log "GPSMAPS location 41.87500,-87.62500" 60 && dot=1
 wait_log "GPSMAPS graph loaded" 90 && graph=1
 sleep 8 # let the tiles render
 adb exec-out screencap -p > "$OUT/01-map-location.png" || true
@@ -80,6 +80,9 @@ adb shell am start -n "$PKG/.MainActivity" --es route "'$ROUTE'"
 wait_log "GPSMAPS route ok" 90 && route=1
 sleep 6
 adb exec-out screencap -p > "$OUT/02-route.png" || true
+
+sleep 15
+adb exec-out screencap -p > "$OUT/03-route-later.png" || true
 
 kill "$FEEDER" 2>/dev/null || true
 adb logcat -d > "$OUT/logcat.txt" || true

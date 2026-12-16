@@ -216,9 +216,16 @@
       document.body.classList.add("map-ready");
       applyHashRoute();
     });
+    let mapErrors = 0;
     map.on("error", (e) => {
       // Missing glyph ranges / offline tiles produce errors; don't spam the user.
-      console.warn("map error", e && e.error && e.error.message);
+      if (mapErrors++ < 5) console.warn("GPSMAPS map error: " + (e && e.error && e.error.message));
+    });
+    map.once("idle", () => {
+      const src = Object.keys(map.getStyle().sources).filter((k) => map.getSource(k).type === "vector")[0];
+      let n = -1;
+      try { n = src ? map.querySourceFeatures(src).length : -1; } catch (err) { /* ignore */ }
+      console.log("GPSMAPS map idle: source " + src + " features=" + n + " zoom=" + map.getZoom().toFixed(1));
     });
     map.on("dragstart", () => setFollow(false));
     map.on("moveend", () => {
@@ -293,13 +300,17 @@
     map.getSource("me-acc").setData(myLoc.acc ? circlePolygon(myLoc.lon, myLoc.lat, myLoc.acc) : emptyFC());
   }
 
+  let loggedLoc = null;
   function onLocation(loc) {
     myLoc = loc;
+    if (!loggedLoc || Math.abs(loggedLoc.lat - loc.lat) + Math.abs(loggedLoc.lon - loc.lon) > 0.001) {
+      loggedLoc = loc;
+      console.log("GPSMAPS location " + loc.lat.toFixed(5) + "," + loc.lon.toFixed(5) + " ±" + Math.round(loc.acc || 0) + "m (" + loc.source + ")");
+    }
     updateLocationLayer();
     if (!map) return;
     if (firstFix) {
       firstFix = false;
-      console.log("GPSMAPS first fix " + loc.lat.toFixed(5) + "," + loc.lon.toFixed(5) + " ±" + Math.round(loc.acc || 0) + "m (" + loc.source + ")");
       setFollow(true);
       map.jumpTo({ center: [loc.lon, loc.lat], zoom: Math.max(map.getZoom(), 15) });
     } else if (follow) {

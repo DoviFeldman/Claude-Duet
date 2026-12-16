@@ -56,20 +56,20 @@ jobs:
       - name: Build graph
         run: |
           mkdir -p out
-          python3 gps-maps/graph/build_graph.py osm/chicago.osm.pbf out/chicago-graph.bin.gz
+          python3 gps-maps/graph/build_graph.py osm/chicago.osm.pbf out/chicago-graph.gmg
           ls -la out
 
       - name: Test router on the real graph
         run: |
           # Wicker Park -> Hyde Park, Loop -> Lincoln Park
-          node gps-maps/graph/test/test_router.js out/chicago-graph.bin.gz -87.6776,41.9088 -87.5966,41.7943
-          node gps-maps/graph/test/test_router.js out/chicago-graph.bin.gz -87.6298,41.8781 -87.6366,41.9214
+          node gps-maps/graph/test/test_router.js out/chicago-graph.gmg -87.6776,41.9088 -87.5966,41.7943
+          node gps-maps/graph/test/test_router.js out/chicago-graph.gmg -87.6298,41.8781 -87.6366,41.9214
           # Wicker Park -> Millennium Park (destination among park paths)
-          node gps-maps/graph/test/test_router.js out/chicago-graph.bin.gz -87.6776,41.9088 -87.6226,41.8826
+          node gps-maps/graph/test/test_router.js out/chicago-graph.gmg -87.6776,41.9088 -87.6226,41.8826
 
       - uses: actions/upload-artifact@v4
         with:
           name: chicago-graph
-          path: out/chicago-graph.bin.gz
+          path: out/chicago-graph.gmg
           if-no-files-found: error
           retention-days: 30

@@ -81,6 +81,19 @@ function waitLog(re, ms, from) {
     if (f && !/ERR_ABORTED/.test(f)) errors.push("requestfailed: " + r.url() + " " + f);
   });
 
+  // wait until the map has finished moving and loading tiles
+  async function settle(ms) {
+    await page.evaluate(() => new Promise((resolve) => {
+      const m = window.__map;
+      if (!m) return resolve();
+      const t = setTimeout(resolve, 15000);
+      const done = () => { clearTimeout(t); setTimeout(resolve, 300); };
+      if (m.loaded() && !m.isMoving() && (!m.areTilesLoaded || m.areTilesLoaded())) done(); else m.once("idle", done);
+    })).catch(() => {});
+    await page.waitForTimeout(ms || 500);
+  }
+  async function shot(name) { await settle(STUB ? 200 : 1500); await page.screenshot({ path: path.join(OUT, name) }); }
+
   let failed = false;
   try {
     await page.goto(BASE, { waitUntil: "domcontentloaded" });
@@ -95,15 +108,14 @@ function waitLog(re, ms, from) {
     });
     check("blue location dot", st.dot && Math.abs(st.loc.lat - HERE.latitude) < 1e-6, JSON.stringify(st.loc && { lat: st.loc.lat, lon: st.loc.lon, acc: st.loc.acc }));
     await waitLog(/GPSMAPS graph loaded/, 60000, 0).then((l) => check("road graph loaded", true, l), (e) => check("road graph loaded", false, e.message));
-    if (!STUB) await page.waitForTimeout(2500); // let real tiles render
-    await page.screenshot({ path: path.join(OUT, "01-map-location.png") });
+    await shot("01-map-location.png");
 
     // search
     await page.fill("#searchInput", "Millennium Park");
     await page.waitForSelector("#searchResults li .r-name", { timeout: 20000 });
     const items = await page.$$eval("#searchResults li", (lis) => lis.map((l) => l.textContent));
     check("search results", items.length > 0 && /Chicago/i.test(items.join(" ")), items.slice(0, 3).join(" | "));
-    await page.screenshot({ path: path.join(OUT, "02-search.png") });
+    await shot("02-search.png");
     await page.click("#searchResults li");
     await page.waitForSelector("#sheetDir", { timeout: 10000 });
 
@@ -116,16 +128,14 @@ function waitLog(re, ms, from) {
     check("turn list", steps.length >= 2, steps.length + " steps: " + steps.slice(0, 4).join(" / "));
     const summary = await page.textContent("#sheetBody");
     check("route summary shows time and distance", /min/.test(summary) && /(mi|km|ft|m)\)/.test(summary), summary.slice(0, 80));
-    if (!STUB) await page.waitForTimeout(1500);
-    await page.screenshot({ path: path.join(OUT, "03-route-quiet.png") });
+    await shot("03-route-quiet.png");
 
     for (const mode of ["fastest", "bike"]) {
       mark = logs.length;
       await page.click('#modes .mode[data-mode="' + mode + '"]');
       const r = await waitLog(/GPSMAPS route (ok|failed)/, 60000, mark);
       check("route " + mode, new RegExp("route ok mode=" + mode).test(r), r);
-      if (!STUB) await page.waitForTimeout(1000);
-      await page.screenshot({ path: path.join(OUT, "04-route-" + mode + ".png") });
+      await shot("04-route-" + mode + ".png");
     }
 
     // a longer route through a shareable link: Wicker Park -> Hyde Park, quiet & straight
@@ -136,8 +146,7 @@ function waitLog(re, ms, from) {
     await page.reload({ waitUntil: "domcontentloaded" });
     const l = await waitLog(/GPSMAPS route (ok|failed)/, 90000, mark);
     check("route from #route= link", /route ok/.test(l), l);
-    if (!STUB) await page.waitForTimeout(2500);
-    await page.screenshot({ path: path.join(OUT, "05-route-link.png") });
+    await shot("05-route-link.png");
   } catch (e) {
     failed = true;
     check("scenario completed", false, e.message);

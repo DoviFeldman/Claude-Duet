@@ -6,7 +6,8 @@ window.GPSMAPS_CONFIG = {
   // into the browser and routed in a Web Worker (no server). Set a GraphHopper base URL
   // (e.g. "/api" behind router/nginx.conf) to use a self-hosted server instead.
   routerUrl: "",
-  graphUrl: "data/chicago-graph.bin.gz",
+  // (gzip inside; not named .gz because the Android build would silently gunzip it)
+  graphUrl: "data/chicago-graph.gmg",
   // GraphHopper profile (only used with routerUrl)
   profile: "quiet",
   // Geocoder: Photon (komoot, OpenStreetMap data) with Nominatim as fallback. No Google.

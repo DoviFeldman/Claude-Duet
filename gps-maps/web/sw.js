@@ -82,7 +82,7 @@ self.addEventListener("fetch", (e) => {
   }
 
   // Road graph: serve the cached copy at once and refresh it in the background.
-  if (url.origin === self.location.origin && /\/data\/[^/]+\.bin(\.gz)?$/.test(url.pathname)) {
+  if (url.origin === self.location.origin && /\/data\/[^/]+\.gmg$/.test(url.pathname)) {
     e.respondWith((async () => {
       const cache = await caches.open(DATA);
       const hit = await cache.match(req, { ignoreSearch: true });

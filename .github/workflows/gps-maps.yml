@@ -59,7 +59,11 @@ jobs:
       - name: Check APK contents
         run: |
           APK=gps-maps/android/app/build/outputs/apk/debug/app-debug.apk
-          unzip -l "$APK" | grep -E "assets/(index.html|app.js|router-worker.js|data/chicago-graph.bin.gz)"
+          unzip -l "$APK" > apk-files.txt
+          for f in index.html app.js boot.js router-worker.js vendor/fflate.min.js vendor/legacy/maplibre-gl.js data/chicago-graph.gmg; do
+            grep -q " assets/$f\$" apk-files.txt || { echo "missing assets/$f in APK"; exit 1; }
+          done
+          grep -E "assets/data/" apk-files.txt
           cp "$APK" gps-maps-debug.apk
 
       - uses: actions/upload-artifact@v4
