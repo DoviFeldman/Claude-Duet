@@ -62,7 +62,7 @@ Tailscale IPs), but use HTTPS whenever the traffic crosses the internet.
 
 ### 2. Install the app
 
-1. Download `jevbot-widget.apk` from the repo's **Releases** page (each push to `main` makes one) on the phone.
+1. Download `jevbot-widget.apk` from the repo's **Releases** page (tags `jevbot-widget-v*`, e.g. `jevbot-widget-v0.1`) on the phone.
 2. Open it. Samsung asks to allow installs from the browser or My Files: allow it once.
 3. Open **JevBot**, enter the Bot URL, the token (if any) and the chat id, then tap **Test connection**.
 4. Long-press the home screen, then **Widgets**, then **JevBot**, and drag it onto the screen (4x2 by default; it resizes).
@@ -88,25 +88,32 @@ The mic button uses Android's built-in speech recognition (`RecognizerIntent.ACT
 
 ## Building
 
-GitHub Actions does all of this (`.github/workflows/android.yml`):
+GitHub Actions does all of this (`.github/workflows/jevbot-widget.yml` at the repo root; it runs only when `jevbot-widget/**` or the workflow changes):
 
 | Job | What it does |
 | --- | --- |
 | `build` | Validates the Gradle wrapper, runs JVM unit tests (`JevBotClientTest`), builds the debug and release APKs, runs Android lint (report only), uploads `jevbot-widget-apk` and the reports |
 | `smoke` | Starts an Android 9 / API 28 emulator (`reactivecircus/android-emulator-runner`, KVM on), runs `ci/smoke.sh`, uploads screenshots, UI dumps and logcat as `smoke-test-results` |
-| `release` | On pushes to `main` (tag `build-N`, pre-release) or `v*` tags: a GitHub Release with both APKs |
+| `release` | On `jevbot-widget-v*` tags: a GitHub Release with both APKs |
 
 `ci/smoke.sh` starts `ci/mock_jevbot.py` (a stand-in for JevBot's `/chat` that requires a token). It installs
 the debug APK and writes the app's settings through `run-as` (bot URL `http://10.0.2.2:8099/chat`, which is
-the host as seen from the emulator). It then opens the dialog with a message and auto-send, and checks:
+the host as seen from the emulator). Then:
 
-- the mock's reply is on screen (`uiautomator dump`);
-- the mock got the right chat id and Bearer token;
-- the reply was saved for the widget;
-- there was no crash.
+1. **Widget added:** a debug-only `WidgetHostTestActivity` (an `AppWidgetHost`, what a launcher is) binds a
+   real JevBot widget with `AppWidgetManager.bindAppWidgetIdIfAllowed` (after `adb shell appwidget grantbind`).
+   Checks: the provider got `APPWIDGET_UPDATE`, `dumpsys appwidget` lists it, its RemoteViews render.
+2. **Dialog:** opens the ask dialog with a message and auto-send. Checks: the mock's reply is on screen, the
+   mock got exactly `{"chat", "text"}` with the right chat id and Bearer token, the reply is stored.
+3. **Widget updated:** the bound widget now shows the question and the reply.
+4. **Mic, no recognizer** (the emulator has none): no crash, the dialog falls back to typing.
+5. **Mic, with a recognizer:** a debug-only `FakeSpeechActivity` (disabled until the test runs `pm enable`)
+   answers `ACTION_RECOGNIZE_SPEECH` like Google/Samsung voice input would. The test taps the widget's mic
+   button; the "heard" text must reach the mock and its reply must show in the dialog, then on the widget.
+6. **Typed:** types a message with `adb shell input` and presses Enter (warning only, unless `STRICT_TYPED=1`).
 
-A second step types a message with `adb shell input` and presses Enter. That step only warns on failure,
-unless `STRICT_TYPED=1`.
+Screenshots of every step, UI dumps, `dumpsys appwidget`, the mock's requests and logcat are uploaded as
+`smoke-test-results`.
 
 Locally, with Android Studio or the SDK installed (`ANDROID_HOME` set):
 
@@ -122,10 +129,11 @@ Locally, with Android Studio or the SDK installed (`ANDROID_HOME` set):
       JevBotWidgetProvider.kt  the home-screen widget
       AskActivity.kt           the translucent ask dialog (typing, voice)
       SettingsActivity.kt      launcher screen: URL, token, chat id, connection test
-    app/src/debug/AndroidManifest.xml   debug build only: exports the dialog so adb can start it
+    app/src/debug/                      debug build only: exports the dialog for adb, plus the test-only
+                                        WidgetHostTestActivity and FakeSpeechActivity (not in the release APK)
     app/src/test/.../JevBotClientTest.kt
     ci/mock_jevbot.py, ci/smoke.sh
-    .github/workflows/android.yml
+    ../.github/workflows/jevbot-widget.yml
 
 ## Notes
 

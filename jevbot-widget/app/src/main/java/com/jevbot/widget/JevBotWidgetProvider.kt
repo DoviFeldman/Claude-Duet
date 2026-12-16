@@ -6,16 +6,19 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import android.widget.RemoteViews
 
 class JevBotWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
+        Log.i(TAG, "onUpdate ids=${appWidgetIds.joinToString()}")
         val views = buildViews(context)
         for (id in appWidgetIds) manager.updateAppWidget(id, views)
     }
 
     companion object {
+        private const val TAG = "JevBotWidget"
         private const val REQ_TEXT = 1
         private const val REQ_VOICE = 2
         private const val REQ_OPEN = 3
@@ -24,6 +27,7 @@ class JevBotWidgetProvider : AppWidgetProvider() {
             val manager = AppWidgetManager.getInstance(context) ?: return
             val ids = manager.getAppWidgetIds(ComponentName(context, JevBotWidgetProvider::class.java))
             if (ids.isEmpty()) return
+            Log.i(TAG, "updateAll ids=${ids.joinToString()}")
             val views = buildViews(context)
             for (id in ids) manager.updateAppWidget(id, views)
         }

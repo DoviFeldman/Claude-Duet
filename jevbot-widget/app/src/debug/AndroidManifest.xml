@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Debug build only: export the dialog so the CI smoke test can start it with `adb shell am start`. -->
+<!-- Debug build only (the release APK has none of this):
+     - export the dialog so the CI smoke test can start it with `adb shell am start`;
+     - a tiny AppWidgetHost activity that binds and shows the real widget, like a launcher;
+     - a fake voice-input screen, disabled until the smoke test enables it with `pm enable`. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <application>
@@ -7,5 +10,23 @@
             android:name=".AskActivity"
             android:exported="true"
             tools:replace="android:exported" />
+
+        <activity
+            android:name=".WidgetHostTestActivity"
+            android:exported="true"
+            android:label="JevBot widget host (test)"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+
+        <activity
+            android:name=".FakeSpeechActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:label="Fake voice input (test)"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>
