@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_surface">#EE1D1F26</color>
+    <color name="widget_stroke">#1FFFFFFF</color>
+    <color name="widget_on_surface">#FFE6E7EE</color>
+    <color name="widget_muted">#FFA0A5B4</color>
+    <color name="widget_primary">#FF8FAEFF</color>
+    <color name="widget_on_primary">#FF0D1E5A</color>
+    <color name="widget_tonal">#FF2D3550</color>
+    <color name="widget_on_tonal">#FFC2D0FF</color>
+
+    <color name="pill_neutral_bg">#FF2C2F38</color>
+    <color name="pill_neutral_text">#FFCBCED8</color>
+    <color name="pill_neutral_dot">#FF9AA0AE</color>
+    <color name="pill_accent_bg">#FF26325A</color>
+    <color name="pill_accent_text">#FFC2D0FF</color>
+    <color name="pill_accent_dot">#FF8FAEFF</color>
+    <color name="pill_error_bg">#FF3C2426</color>
+    <color name="pill_error_text">#FFFFB4AB</color>
+    <color name="pill_error_dot">#FFFF8A80</color>
+
+    <color name="app_bg">#FF111318</color>
+    <color name="app_card">#FF1B1E25</color>
+    <color name="app_field">#FF23262E</color>
+    <color name="app_field_stroke">#29FFFFFF</color>
+</resources>

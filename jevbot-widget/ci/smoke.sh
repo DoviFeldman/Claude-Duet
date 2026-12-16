@@ -268,19 +268,53 @@ adb shell "am start -W -n $PKG/.SettingsActivity" >/dev/null
 wait_for_text "Cloudflare Access Client ID" 20 ui-settings.xml || fail "Cloudflare fields missing in settings"
 grep -qF "$CF_ID" "$OUT/ui-settings.xml" || fail "saved Cloudflare client id not shown"
 shot 10-settings.png
+adb shell input swipe 540 1500 540 300 300   # the buttons are further down
+sleep 1
+wait_for_text "$PKG:id/settings_test" 10 ui-settings-bottom.xml || fail "Test connection button not found"
 TX=""; TY=""
-read -r TX TY < <(center_of "$PKG:id/settings_test" "$OUT/ui-settings.xml" 2>/dev/null) || true
-if [ -n "$TX" ]; then
-  adb shell input tap "$TX" "$TY"
-  sleep 2
-  adb shell input swipe 540 1500 540 600 300   # the result line is below the buttons
-  wait_for_text "Connected. JevBot said" 30 ui-settings-test.xml || fail "Test connection failed"
-  shot 11-settings-test.png
-  check_mock_got "/help"
-  log "PASS: Test connection (/help) got through with the Cloudflare headers"
-else
-  log "note: Test connection button not visible without scrolling; skipped"
-fi
+read -r TX TY < <(center_of "$PKG:id/settings_test" "$OUT/ui-settings-bottom.xml") || true
+[ -n "$TX" ] || fail "Test connection button not found"
+adb shell input tap "$TX" "$TY"
+sleep 2
+adb shell input swipe 540 1500 540 300 300
+wait_for_text "Connected. JevBot said" 30 ui-settings-test.xml || fail "Test connection failed"
+shot 11-settings-test.png
+check_mock_got "/help"
+log "PASS: Test connection (/help) got through with the Cloudflare headers"
 check_no_crash
+
+# ---- 7. Looks: compact 2x1 layout, then dark mode (full, compact, input bar, settings) ----
+open_widget_host --es com.jevbot.widget.extra.SIZE compact
+wait_for_text "$PKG:id/widget_line" 20 ui-compact.xml || fail "compact layout not used at 2x1"
+grep -q "$PKG:id/widget_btn_mic" "$OUT/ui-compact.xml" || fail "compact layout lacks the mic button"
+grep -qF "PONG from mock JevBot" "$OUT/ui-compact.xml" || fail "compact layout lacks the last reply"
+shot 12-compact-light.png
+log "PASS: compact layout at 2x1"
+
+adb shell cmd uimode night yes || adb shell settings put secure ui_night_mode 2 || true
+sleep 3
+log "night mode: $(adb shell cmd uimode night 2>/dev/null | tr -d '\r')"
+open_widget_host
+wait_for_text "$PKG:id/widget_reply" 20 ui-dark-full.xml || fail "full widget not shown in dark mode"
+shot 13-full-dark.png
+open_widget_host --es com.jevbot.widget.extra.SIZE compact
+wait_for_text "$PKG:id/widget_line" 20 ui-dark-compact.xml || fail "compact widget not shown in dark mode"
+shot 14-compact-dark.png
+open_widget_host
+wait_for_text "$PKG:id/widget_btn_text" 20 ui-dark-before-type.xml || fail "widget not shown"
+tap_widget widget_btn_text
+wait_resumed .QuickInputActivity 15 || fail "input bar did not open in dark mode"
+sleep 1
+adb shell input text "what%sis%sthe%sweather%stomorrow"
+sleep 1
+shot 15-type-bar-dark.png
+adb shell input keyevent 4 || true
+adb shell input keyevent 4 || true
+adb shell "am start -W --activity-clear-task -n $PKG/.SettingsActivity" >/dev/null
+wait_for_text "Cloudflare Access Client ID" 20 ui-dark-settings.xml || fail "settings not shown in dark mode"
+shot 16-settings-dark.png
+adb shell cmd uimode night no || true
+check_no_crash
+log "PASS: dark mode screens rendered"
 
 log "smoke test done: all checks passed"

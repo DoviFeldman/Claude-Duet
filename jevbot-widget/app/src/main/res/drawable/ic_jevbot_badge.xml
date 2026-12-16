@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Small JevBot mark for the widget header and the input bar: the app icon's chat bubble on a primary circle. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="20dp"
+    android:height="20dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="@color/widget_primary"
+        android:pathData="M12,12m-12,0a12,12 0,1 1,24 0a12,12 0,1 1,-24 0" />
+    <path
+        android:fillColor="@color/widget_on_primary"
+        android:pathData="M7.5,7h9c0.83,0 1.5,0.67 1.5,1.5v5c0,0.83 -0.67,1.5 -1.5,1.5H12l-2.5,2v-2h-2c-0.83,0 -1.5,-0.67 -1.5,-1.5v-5C6,7.67 6.67,7 7.5,7z" />
+</vector>

@@ -36,10 +36,26 @@ class Prefs(context: Context) {
 
     val extraHeaders: Map<String, String> get() = JevBotClient.cloudflareHeaders(cfClientId, cfClientSecret)
 
-    /** Short transient line on the widget: "Listening…", or why voice input didn't work. Empty = none. */
-    var status: String
-        get() = sp.getString(KEY_STATUS, "") ?: ""
-        set(v) { sp.edit().putString(KEY_STATUS, v).commit() }
+    /** Voice state shown on the widget: STATUS_LISTENING, STATUS_ERROR (with [status] saying why) or "". */
+    val statusKind: String get() = sp.getString(KEY_STATUS_KIND, "") ?: ""
+
+    /** Why voice input didn't work (with STATUS_ERROR). */
+    val status: String get() = sp.getString(KEY_STATUS, "") ?: ""
+
+    /** Words heard so far while listening. */
+    val heard: String get() = sp.getString(KEY_HEARD, "") ?: ""
+
+    fun setListening(heard: String = "") {
+        sp.edit().putString(KEY_STATUS_KIND, STATUS_LISTENING).putString(KEY_STATUS, "").putString(KEY_HEARD, heard).commit()
+    }
+
+    fun setError(message: String) {
+        sp.edit().putString(KEY_STATUS_KIND, STATUS_ERROR).putString(KEY_STATUS, message).putString(KEY_HEARD, "").commit()
+    }
+
+    fun clearStatus() {
+        sp.edit().putString(KEY_STATUS_KIND, "").putString(KEY_STATUS, "").putString(KEY_HEARD, "").commit()
+    }
 
     val lastQuestion: String get() = sp.getString(KEY_LAST_Q, "") ?: ""
     val lastReply: String get() = sp.getString(KEY_LAST_REPLY, "") ?: ""
@@ -47,7 +63,8 @@ class Prefs(context: Context) {
     val pending: Boolean get() = sp.getBoolean(KEY_PENDING, false)
 
     fun markPending(question: String) {
-        sp.edit().putString(KEY_LAST_Q, question).putBoolean(KEY_PENDING, true).putString(KEY_STATUS, "").commit()
+        sp.edit().putString(KEY_LAST_Q, question).putBoolean(KEY_PENDING, true)
+            .putString(KEY_STATUS_KIND, "").putString(KEY_STATUS, "").putString(KEY_HEARD, "").commit()
     }
 
     fun saveExchange(question: String, reply: String) {
@@ -73,5 +90,9 @@ class Prefs(context: Context) {
         const val KEY_CF_ID = "cf_access_client_id"
         const val KEY_CF_SECRET = "cf_access_client_secret"
         const val KEY_STATUS = "status"
+        const val KEY_STATUS_KIND = "status_kind"
+        const val KEY_HEARD = "heard"
+        const val STATUS_LISTENING = "listening"
+        const val STATUS_ERROR = "error"
     }
 }

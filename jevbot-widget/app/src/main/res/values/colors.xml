@@ -1,9 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Light palette (values-night/colors.xml has the dark one). Material-3-like tones on a blue primary. -->
 <resources>
-    <color name="jevbot_accent">#FF3D7BF7</color>
-    <color name="widget_bg">#E61E2230</color>
-    <color name="widget_text">#FFFFFFFF</color>
-    <color name="widget_text_dim">#B3FFFFFF</color>
-    <color name="ic_launcher_background">#FF3D7BF7</color>
-    <color name="widget_status">#FF8AB4FF</color>
+    <color name="jevbot_accent">#FF3D6FF2</color>
+    <color name="ic_launcher_background">#FF3D6FF2</color>
+
+    <!-- Widget + input bar -->
+    <color name="widget_surface">#F5FBFBFE</color>
+    <color name="widget_stroke">#14000000</color>
+    <color name="widget_on_surface">#FF1B1C20</color>
+    <color name="widget_muted">#FF5F6474</color>
+    <color name="widget_primary">#FF3D6FF2</color>
+    <color name="widget_on_primary">#FFFFFFFF</color>
+    <color name="widget_tonal">#FFE3E9FD</color>
+    <color name="widget_on_tonal">#FF2448B5</color>
+
+    <color name="pill_neutral_bg">#FFECEEF4</color>
+    <color name="pill_neutral_text">#FF454A5A</color>
+    <color name="pill_neutral_dot">#FF8A90A0</color>
+    <color name="pill_accent_bg">#FFE3E9FD</color>
+    <color name="pill_accent_text">#FF2448B5</color>
+    <color name="pill_accent_dot">#FF3D6FF2</color>
+    <color name="pill_error_bg">#FFFCE8E6</color>
+    <color name="pill_error_text">#FFB3261E</color>
+    <color name="pill_error_dot">#FFD93025</color>
+
+    <!-- App (settings) -->
+    <color name="app_bg">#FFF4F5FA</color>
+    <color name="app_card">#FFFFFFFF</color>
+    <color name="app_field">#FFF3F4F9</color>
+    <color name="app_field_stroke">#1F000000</color>
 </resources>

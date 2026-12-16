@@ -1,112 +1,164 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:background="@color/app_bg"
+    android:fillViewport="true">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="20dp">
+        android:paddingStart="16dp"
+        android:paddingTop="24dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="24dp">
 
-        <TextView
+        <!-- Header -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/settings_help"
-            android:textColor="?android:attr/textColorSecondary" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="4dp">
+
+            <ImageView
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:importantForAccessibility="no"
+                android:src="@mipmap/ic_launcher" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="14dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="@string/app_name"
+                    android:textColor="@color/widget_on_surface"
+                    android:textSize="24sp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/settings_subtitle"
+                    android:textColor="@color/widget_muted"
+                    android:textSize="14sp" />
+            </LinearLayout>
+        </LinearLayout>
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:text="@string/settings_url" />
+            android:lineSpacingExtra="2dp"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
+            android:text="@string/settings_help"
+            android:textColor="@color/widget_muted"
+            android:textSize="14sp" />
 
-        <EditText
-            android:id="@+id/settings_url"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="@string/settings_url_hint"
-            android:importantForAutofill="no"
-            android:inputType="textUri" />
+        <LinearLayout
+            style="@style/JevBot.Card"
+            android:layout_marginTop="16dp">
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="@string/settings_token" />
+            <TextView
+                style="@style/JevBot.CardTitle"
+                android:text="@string/settings_section_connection" />
+            <TextView
+                style="@style/JevBot.Label"
+                android:layout_marginTop="10dp"
+                android:text="@string/settings_url" />
+            <EditText
+                android:id="@+id/settings_url"
+                style="@style/JevBot.Field"
+                android:hint="@string/settings_url_hint"
+                android:inputType="textUri" />
+        </LinearLayout>
 
-        <EditText
-            android:id="@+id/settings_token"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:importantForAutofill="no"
-            android:inputType="textPassword" />
+        <LinearLayout
+            style="@style/JevBot.Card"
+            android:layout_marginTop="12dp">
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="@string/settings_cf_id" />
+            <TextView
+                style="@style/JevBot.CardTitle"
+                android:text="@string/settings_section_cloudflare" />
+            <TextView
+                style="@style/JevBot.Label"
+                android:layout_marginTop="10dp"
+                android:text="@string/settings_cf_id" />
+            <EditText
+                android:id="@+id/settings_cf_id"
+                style="@style/JevBot.Field"
+                android:hint="xxxxxxxx.access"
+                android:inputType="text|textNoSuggestions" />
+            <TextView
+                style="@style/JevBot.Label"
+                android:layout_marginTop="14dp"
+                android:text="@string/settings_cf_secret" />
+            <EditText
+                android:id="@+id/settings_cf_secret"
+                style="@style/JevBot.Field"
+                android:inputType="textPassword" />
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/settings_cf_hint"
+                android:textColor="@color/widget_muted"
+                android:textSize="12sp" />
+        </LinearLayout>
 
-        <EditText
-            android:id="@+id/settings_cf_id"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="xxxxxxxx.access"
-            android:importantForAutofill="no"
-            android:inputType="text" />
+        <LinearLayout
+            style="@style/JevBot.Card"
+            android:layout_marginTop="12dp">
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="@string/settings_cf_secret" />
-
-        <EditText
-            android:id="@+id/settings_cf_secret"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:importantForAutofill="no"
-            android:inputType="textPassword" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/settings_cf_hint"
-            android:textColor="?android:attr/textColorSecondary"
-            android:textSize="12sp" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:text="@string/settings_chat" />
-
-        <EditText
-            android:id="@+id/settings_chat"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="@string/settings_chat_hint"
-            android:importantForAutofill="no"
-            android:inputType="text" />
+            <TextView
+                style="@style/JevBot.CardTitle"
+                android:text="@string/settings_section_advanced" />
+            <TextView
+                style="@style/JevBot.Label"
+                android:layout_marginTop="10dp"
+                android:text="@string/settings_token" />
+            <EditText
+                android:id="@+id/settings_token"
+                style="@style/JevBot.Field"
+                android:inputType="textPassword" />
+            <TextView
+                style="@style/JevBot.Label"
+                android:layout_marginTop="14dp"
+                android:text="@string/settings_chat" />
+            <EditText
+                android:id="@+id/settings_chat"
+                style="@style/JevBot.Field"
+                android:hint="@string/settings_chat_hint"
+                android:inputType="text|textNoSuggestions" />
+        </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="20dp"
             android:orientation="horizontal">
 
             <Button
                 android:id="@+id/settings_save"
+                style="@style/JevBot.Button.Tonal"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
                 android:layout_weight="1"
                 android:text="@string/settings_save" />
 
             <Button
                 android:id="@+id/settings_test"
+                style="@style/JevBot.Button.Primary"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
                 android:layout_weight="1"
                 android:text="@string/settings_test" />
         </LinearLayout>
@@ -116,13 +168,22 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:textIsSelectable="true" />
+            android:background="@drawable/settings_card"
+            android:lineSpacingExtra="2dp"
+            android:padding="16dp"
+            android:textColor="@color/widget_on_surface"
+            android:textIsSelectable="true"
+            android:textSize="14sp"
+            android:visibility="gone" />
 
         <Button
             android:id="@+id/settings_mic"
+            style="@style/JevBot.Button.Tonal"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:drawableStart="@drawable/ic_mic_tonal_small"
+            android:paddingStart="20dp"
+            android:paddingEnd="20dp"
             android:text="@string/settings_mic" />
-
     </LinearLayout>
 </ScrollView>

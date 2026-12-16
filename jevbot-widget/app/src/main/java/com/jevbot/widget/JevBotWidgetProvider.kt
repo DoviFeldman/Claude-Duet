@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import android.util.Log
 import android.view.View
 import android.widget.RemoteViews
@@ -21,8 +22,14 @@ class JevBotWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
         Log.i(TAG, "onUpdate ids=${appWidgetIds.joinToString()}")
-        val views = buildViews(context)
-        for (id in appWidgetIds) manager.updateAppWidget(id, views)
+        for (id in appWidgetIds) manager.updateAppWidget(id, buildViews(context, isCompact(manager.getAppWidgetOptions(id))))
+    }
+
+    /** Resized on the home screen. Android 9 has no size-mapped RemoteViews, so pick the layout here. */
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, appWidgetId: Int, newOptions: Bundle) {
+        val compact = isCompact(newOptions)
+        Log.i(TAG, "options changed id=$appWidgetId compact=$compact")
+        manager.updateAppWidget(appWidgetId, buildViews(context, compact))
     }
 
     companion object {
@@ -32,47 +39,94 @@ class JevBotWidgetProvider : AppWidgetProvider() {
         private const val REQ_OPEN = 3
         private const val REQ_SETTINGS = 4
 
+        /**
+         * Compact (2x1-ish) when narrower than 200dp or lower than 100dp. In portrait a launcher shows the widget at
+         * MIN_WIDTH x MAX_HEIGHT. No size info yet (0) = the full layout, which is also the default size.
+         */
+        fun isCompact(options: Bundle?): Boolean {
+            if (options == null) return false
+            val w = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+            val h = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
+            return (w in 1 until 200) || (h in 1 until 100)
+        }
+
         fun updateAll(context: Context) {
             val manager = AppWidgetManager.getInstance(context) ?: return
             val ids = manager.getAppWidgetIds(ComponentName(context, JevBotWidgetProvider::class.java))
             if (ids.isEmpty()) return
             Log.i(TAG, "updateAll ids=${ids.joinToString()}")
-            val views = buildViews(context)
-            for (id in ids) manager.updateAppWidget(id, views)
+            for (id in ids) manager.updateAppWidget(id, buildViews(context, isCompact(manager.getAppWidgetOptions(id))))
         }
 
-        private fun buildViews(context: Context): RemoteViews {
-            val prefs = Prefs(context)
-            val views = RemoteViews(context.packageName, R.layout.widget_jevbot)
+        private enum class Pill(val bg: Int, val dot: Int, val text: Int) {
+            NEUTRAL(R.drawable.pill_neutral, R.drawable.dot_neutral, R.color.pill_neutral_text),
+            ACCENT(R.drawable.pill_accent, R.drawable.dot_accent, R.color.pill_accent_text),
+            ERROR(R.drawable.pill_error, R.drawable.dot_error, R.color.pill_error_text),
+        }
 
+        private fun buildViews(context: Context, compact: Boolean): RemoteViews {
+            val prefs = Prefs(context)
+            val configured = prefs.isConfigured
+            val listening = configured && prefs.statusKind == Prefs.STATUS_LISTENING
+            val error = configured && prefs.statusKind == Prefs.STATUS_ERROR
+            val pending = configured && prefs.pending
+
+            // What the status pill says, if anything
+            val pill: Pair<String, Pill>? = when {
+                listening -> context.getString(R.string.status_listening) to Pill.ACCENT
+                pending -> context.getString(R.string.thinking) to Pill.NEUTRAL
+                error -> context.getString(R.string.status_voice_problem) to Pill.ERROR
+                else -> null
+            }
             val question: String
             val reply: String
             when {
-                !prefs.isConfigured -> {
-                    question = ""
-                    reply = context.getString(R.string.widget_not_configured)
-                }
-                prefs.pending -> {
-                    question = prefs.lastQuestion
-                    reply = context.getString(R.string.thinking)
-                }
-                prefs.lastReply.isEmpty() -> {
-                    question = ""
-                    reply = context.getString(R.string.widget_empty)
-                }
-                else -> {
-                    question = prefs.lastQuestion
-                    reply = prefs.lastReply
-                }
+                !configured -> { question = ""; reply = context.getString(R.string.widget_not_configured) }
+                listening && prefs.heard.isNotEmpty() -> { question = ""; reply = prefs.heard + "…" }
+                pending -> { question = ""; reply = prefs.lastQuestion }
+                prefs.lastReply.isEmpty() -> { question = ""; reply = context.getString(R.string.widget_empty) }
+                else -> { question = prefs.lastQuestion; reply = prefs.lastReply }
             }
-            val status = if (prefs.isConfigured) prefs.status else ""
-            views.setTextViewText(R.id.widget_status, status)
-            views.setViewVisibility(R.id.widget_status, if (status.isEmpty()) View.GONE else View.VISIBLE)
-            views.setTextViewText(R.id.widget_question, question)
-            views.setViewVisibility(R.id.widget_question, if (question.isEmpty()) View.GONE else View.VISIBLE)
-            views.setTextViewText(R.id.widget_reply, reply)
 
-            if (prefs.isConfigured) {
+            val views: RemoteViews
+            if (compact) {
+                views = RemoteViews(context.packageName, R.layout.widget_jevbot_compact)
+                val line = when {
+                    error -> prefs.status
+                    pill != null && !(listening && prefs.heard.isNotEmpty()) -> pill.first
+                    else -> reply
+                }
+                views.setTextViewText(R.id.widget_line, line)
+                views.setTextViewCompoundDrawablesRelative(R.id.widget_line, pill?.second?.dot ?: 0, 0, 0, 0)
+                views.setTextColor(
+                    R.id.widget_line,
+                    context.getColor(if (error) R.color.pill_error_text else R.color.widget_on_surface),
+                )
+            } else {
+                views = RemoteViews(context.packageName, R.layout.widget_jevbot)
+                if (pill == null) {
+                    views.setViewVisibility(R.id.widget_status, View.GONE)
+                } else {
+                    views.setViewVisibility(R.id.widget_status, View.VISIBLE)
+                    views.setTextViewText(R.id.widget_status, pill.first)
+                    views.setInt(R.id.widget_status, "setBackgroundResource", pill.second.bg)
+                    views.setTextViewCompoundDrawablesRelative(R.id.widget_status, pill.second.dot, 0, 0, 0)
+                    views.setTextColor(R.id.widget_status, context.getColor(pill.second.text))
+                }
+                val note = if (error) prefs.status else ""
+                views.setTextViewText(R.id.widget_note, note)
+                views.setViewVisibility(R.id.widget_note, if (note.isEmpty()) View.GONE else View.VISIBLE)
+                views.setTextViewText(R.id.widget_question, question)
+                views.setViewVisibility(R.id.widget_question, if (question.isEmpty()) View.GONE else View.VISIBLE)
+                views.setTextViewText(R.id.widget_reply, reply)
+                // While waiting, the question itself is the big line, a bit muted.
+                views.setTextColor(
+                    R.id.widget_reply,
+                    context.getColor(if (pending || listening) R.color.widget_muted else R.color.widget_on_surface),
+                )
+            }
+
+            if (configured) {
                 views.setOnClickPendingIntent(R.id.widget_btn_text, typeIntent(context, REQ_TEXT))
                 views.setOnClickPendingIntent(R.id.widget_btn_mic, voiceIntent(context))
                 views.setOnClickPendingIntent(R.id.widget_reply_area, typeIntent(context, REQ_OPEN))

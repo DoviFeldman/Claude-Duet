@@ -10,20 +10,33 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
-        android:layout_margin="8dp"
-        android:background="@drawable/quick_bar_bg"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginBottom="10dp"
+        android:background="@drawable/input_bar_bg"
         android:clickable="true"
-        android:elevation="6dp"
+        android:elevation="8dp"
         android:focusable="false"
         android:gravity="center_vertical"
+        android:minHeight="56dp"
         android:orientation="horizontal"
-        android:paddingStart="16dp"
-        android:paddingEnd="4dp">
+        android:paddingStart="14dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="6dp"
+        android:paddingBottom="6dp">
+
+        <ImageView
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_jevbot_badge" />
 
         <EditText
             android:id="@+id/quick_input"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_marginEnd="8dp"
             android:layout_weight="1"
             android:background="@null"
             android:hint="@string/ask_hint"
@@ -31,20 +44,23 @@
             android:importantForAutofill="no"
             android:inputType="textCapSentences|textAutoCorrect"
             android:maxLines="4"
-            android:minHeight="48dp"
-            android:textColor="@color/widget_text"
-            android:textColorHint="@color/widget_text_dim"
+            android:minHeight="44dp"
+            android:textColor="@color/widget_on_surface"
+            android:textColorHint="@color/widget_muted"
+            android:textCursorDrawable="@null"
             android:textSize="16sp" />
 
         <ImageButton
             android:id="@+id/quick_send"
             android:layout_width="44dp"
             android:layout_height="44dp"
-            android:background="@drawable/widget_button_bg"
+            android:background="@drawable/btn_circle_primary"
             android:contentDescription="@string/send"
-            android:padding="10dp"
+            android:paddingStart="13dp"
+            android:paddingTop="11dp"
+            android:paddingEnd="9dp"
+            android:paddingBottom="11dp"
             android:scaleType="fitCenter"
-            android:src="@drawable/ic_send"
-            android:tint="@android:color/white" />
+            android:src="@drawable/ic_send_on_primary" />
     </LinearLayout>
 </FrameLayout>

@@ -1,12 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.JevBot" parent="@android:style/Theme.DeviceDefault.Light">
-        <item name="android:colorAccent">@color/jevbot_accent</item>
+    <style name="Theme.JevBot" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+        <item name="android:colorAccent">@color/widget_primary</item>
+        <item name="android:colorPrimary">@color/app_bg</item>
+        <item name="android:colorPrimaryDark">@color/app_bg</item>
+        <item name="android:windowBackground">@color/app_bg</item>
+        <item name="android:statusBarColor">@color/app_bg</item>
+        <item name="android:navigationBarColor">@color/app_bg</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
 
     <!-- The keyboard button's input bar: transparent window, no dim, no title, no frame, no animation. -->
     <style name="Theme.JevBot.QuickInput" parent="@android:style/Theme.Translucent.NoTitleBar">
-        <item name="android:colorAccent">@color/jevbot_accent</item>
+        <item name="android:colorAccent">@color/widget_primary</item>
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:backgroundDimEnabled">false</item>
         <item name="android:windowAnimationStyle">@null</item>

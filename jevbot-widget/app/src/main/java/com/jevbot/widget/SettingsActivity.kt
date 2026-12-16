@@ -44,7 +44,7 @@ class SettingsActivity : Activity() {
 
         findViewById<Button>(R.id.settings_save).setOnClickListener {
             save()
-            status.text = getString(R.string.saved)
+            setStatus(getString(R.string.saved))
         }
         findViewById<Button>(R.id.settings_test).setOnClickListener { test() }
         micButton.setOnClickListener { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC) }
@@ -56,15 +56,20 @@ class SettingsActivity : Activity() {
         if (hasMic()) micButton.text = getString(R.string.settings_mic_ok)
     }
 
+    private fun setStatus(text: CharSequence) {
+        status.text = text
+        status.visibility = if (text.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
+    }
+
     private fun hasMic() = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode != REQ_MIC) return
         val ok = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
-        status.text = getString(if (ok) R.string.settings_mic_ok else R.string.settings_mic_denied)
+        setStatus(getString(if (ok) R.string.settings_mic_ok else R.string.settings_mic_denied))
         if (ok) {
-            prefs.status = "" // clear a "microphone not allowed" note on the widget
+            prefs.clearStatus() // clear a "microphone not allowed" note on the widget
             JevBotWidgetProvider.updateAll(this)
         }
         onResume()
@@ -82,9 +87,9 @@ class SettingsActivity : Activity() {
     private fun test() {
         save()
         if (!prefs.isConfigured) {
-            status.text = getString(R.string.set_up_first); return
+            setStatus(getString(R.string.set_up_first)); return
         }
-        status.text = getString(R.string.testing)
+        setStatus(getString(R.string.testing))
         val url = prefs.botUrl
         val token = prefs.token
         val chat = prefs.chatId
@@ -94,10 +99,12 @@ class SettingsActivity : Activity() {
             val result = JevBotClient(readTimeoutMs = 30_000).send(url, token, chat, "/help", headers)
             main.post {
                 if (isDestroyed) return@post
-                status.text = when (result) {
-                    is JevBotClient.Result.Ok -> getString(R.string.test_ok, result.reply.take(300))
-                    is JevBotClient.Result.Error -> getString(R.string.test_failed, result.message)
-                }
+                setStatus(
+                    when (result) {
+                        is JevBotClient.Result.Ok -> getString(R.string.test_ok, result.reply.take(300))
+                        is JevBotClient.Result.Error -> getString(R.string.test_failed, result.message)
+                    },
+                )
             }
         }.start()
     }

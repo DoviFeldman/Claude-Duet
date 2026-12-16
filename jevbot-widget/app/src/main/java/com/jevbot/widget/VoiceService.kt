@@ -54,7 +54,7 @@ class VoiceService : Service() {
             return finishWithStatus(getString(R.string.voice_need_permission))
         }
         Log.i(TAG, "listening with $component")
-        prefs.status = getString(R.string.listening)
+        prefs.setListening()
         JevBotWidgetProvider.updateAll(this)
         val r = SpeechRecognizer.createSpeechRecognizer(this, component).also { recognizer = it }
         r.setRecognitionListener(listener)
@@ -82,7 +82,7 @@ class VoiceService : Service() {
         override fun onPartialResults(partialResults: Bundle?) {
             val heard = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
             if (!heard.isNullOrBlank()) {
-                Prefs(this@VoiceService).status = getString(R.string.listening_heard, heard)
+                Prefs(this@VoiceService).setListening(heard)
                 JevBotWidgetProvider.updateAll(this@VoiceService)
             }
         }
@@ -119,7 +119,7 @@ class VoiceService : Service() {
 
     private fun finishWithStatus(message: String): Int {
         stopRecognizer()
-        Prefs(this).status = message
+        Prefs(this).setError(message)
         JevBotWidgetProvider.updateAll(this)
         stopService()
         return START_NOT_STICKY

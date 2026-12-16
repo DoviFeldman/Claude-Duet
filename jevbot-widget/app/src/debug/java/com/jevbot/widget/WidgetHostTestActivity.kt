@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -39,11 +40,18 @@ class WidgetHostTestActivity : Activity() {
         }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(0x3b, 0x5b, 0x7a)) // a "wallpaper", so the translucent widget is visible
+            // A soft "wallpaper", so the widget's translucency and shape are visible.
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(0x6f, 0x86, 0xd6), Color.rgb(0x9d, 0x7f, 0xc9), Color.rgb(0xe0, 0x9f, 0xb3)),
+            )
             val pad = dp(16)
             setPadding(pad, pad * 3, pad, pad)
         }
-        val status = TextView(this).apply { setTextColor(Color.WHITE) }
+        val status = TextView(this).apply {
+            setTextColor(Color.argb(0xb0, 0xff, 0xff, 0xff))
+            textSize = 11f
+        }
         root.addView(status)
         setContentView(root)
 
@@ -62,9 +70,15 @@ class WidgetHostTestActivity : Activity() {
         }
         val info = manager.getAppWidgetInfo(id)
         val view = host.createView(applicationContext, id, info)
-        root.addView(view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(150)).apply {
-            topMargin = dp(12)
-        })
+        // Size like a launcher cell span: full 4x2 (the default) or compact 2x1 (extra SIZE=compact). Reporting the
+        // size makes the system call the provider's onAppWidgetOptionsChanged, which picks the layout.
+        val compact = intent.getStringExtra(EXTRA_SIZE) == "compact"
+        val screenWdp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
+        val wDp = if (compact) 190 else screenWdp - 32
+        val hDp = if (compact) 76 else 180
+        @Suppress("DEPRECATION")
+        view.updateAppWidgetSize(null, wDp, hDp, wDp, hDp)
+        root.addView(view, LinearLayout.LayoutParams(dp(wDp), dp(hDp)).apply { topMargin = dp(16) })
         status.text = "WIDGET_BOUND id=$id provider=${info.provider.flattenToShortString()}"
     }
 
@@ -79,6 +93,7 @@ class WidgetHostTestActivity : Activity() {
                 it.startListening()
                 shared = it
             }
+        const val EXTRA_SIZE = "com.jevbot.widget.extra.SIZE"
         const val EXTRA_FAKE_RECOGNIZER = "com.jevbot.widget.extra.FAKE_RECOGNIZER"
     }
 }
