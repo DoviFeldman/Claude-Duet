@@ -58,6 +58,23 @@ grep -qiE "Continue with|Email address|Email or|Phone number" <<<"$T" \
 echo "- **T3 Connect PASS**: Clerk sign-in rendered: \`${T:0:300}\`" >> "$SUMMARY"
 log "PASS"
 
-# Leave the sheet without signing in, back to the Welcome / home screen.
+# Informational (never fails): does upstream's Clerk instance accept this build's OAuth redirect
+# (clerk://com.t3tools.t3code.callback)? Tapping "Continue with GitHub" only starts a sign-in
+# attempt; Clerk rejects a non-allowlisted redirect_url before sending the browser to GitHub.
+# Nothing is typed and no account is created.
+if tap "Continue with GitHub"; then
+  sleep 15
+  adb exec-out screencap -p > "$OUT/screen-3-oauth.png"
+  RES=$(adb shell dumpsys activity activities | grep -m1 mResumedActivity | tr -s ' ')
+  OT=$(texts)
+  adb logcat -d -v threadtime | grep -iE "ClerkLog|redirect|oauth" | grep -v "Rejecting re-init" | tail -20 > "$OUT/oauth-log.txt"
+  log "oauth resumed: $RES"
+  log "oauth screen: $OT"
+  cat "$OUT/oauth-log.txt"
+  echo "- OAuth (GitHub) probe: resumed \`$RES\`, screen \`${OT:0:200}\`" >> "$SUMMARY"
+  adb shell input keyevent 4; sleep 2
+fi
+
+# Leave the sheet without signing in.
 adb shell input keyevent 4; sleep 2
 adb shell am force-stop "$PKG"
