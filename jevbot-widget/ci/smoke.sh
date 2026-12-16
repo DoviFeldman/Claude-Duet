@@ -2,18 +2,20 @@
 # Emulator smoke test (run by .github/workflows/jevbot-widget.yml inside reactivecircus/android-emulator-runner,
 # from the jevbot-widget/ folder; or by hand with an emulator attached and `adb` on PATH).
 #
-#   0. start the mock JevBot (ci/mock_jevbot.py) on the host; the emulator reaches it at 10.0.2.2.
-#      Install the debug APK and pre-seed the app's settings (bot URL, token, chat id) through run-as.
+#   0. start the mock JevBot (ci/mock_jevbot.py) on the host (the emulator reaches it at 10.0.2.2). Like a
+#      Cloudflare Tunnel with Access in front of the real bot, it wants CF-Access-Client-Id/-Secret (and a
+#      Bearer token). Install the debug APK and pre-seed the app's settings through run-as.
 #   1. bind a real widget through AppWidgetManager in a tiny AppWidgetHost (debug-only WidgetHostTestActivity,
-#      what a launcher does) and check the provider got APPWIDGET_UPDATE and renders its RemoteViews.
-#   2. open the ask dialog with a message + auto-send: the mock's reply is on screen, the mock got the right
-#      chat id + Bearer token, the reply is stored for the widget.
-#   3. the bound widget now shows that reply (updateAll -> RemoteViews -> host).
-#   4. mic with no speech recognizer on the device: no crash, the dialog falls back to the keyboard.
-#   5. mic with a recognizer (debug-only FakeSpeechActivity, enabled by the app itself): tap the widget's
-#      mic button, the "heard" text reaches the mock, its reply shows in the dialog and then on the widget.
-#   6. type a message with `adb shell input` + Enter (warning only unless STRICT_TYPED=1).
-# Screenshots, UI dumps, dumpsys appwidget, mock requests and logcat go to $OUT.
+#      what a launcher does): APPWIDGET_UPDATE handled, RemoteViews rendered.
+#   2. keyboard button on the widget -> the thin input bar (QuickInputActivity); type + Enter -> the bar closes,
+#      the widget shows "Thinking…" then the reply; the mock got chat id, text, token and CF headers.
+#   3. mic button, no speech service on the device -> a note on the widget, no screen opens.
+#   4. mic button, speech service but no mic permission -> a note on the widget, no screen opens.
+#   5. mic button with permission and a speech service (debug-only FakeRecognitionService): VoiceService runs as
+#      a foreground service, the widget shows "Listening…", the heard text reaches the mock, the reply shows on
+#      the widget, and the whole time the widget host stays the foreground activity (no dialog).
+#   6. settings screen: the Cloudflare fields are there and "Test connection" gets through the mock.
+# Screenshots, UI dumps, dumpsys output, mock requests and logcat go to $OUT.
 set -euo pipefail
 
 PKG=com.jevbot.widget
@@ -22,7 +24,8 @@ OUT=${OUT:-smoke-artifacts}
 PORT=${PORT:-8099}
 TOKEN=ci-token
 CHAT=ci-smoke
-STRICT_TYPED=${STRICT_TYPED:-0}
+CF_ID=ci-client.access
+CF_SECRET=ci-client-secret
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
 
@@ -30,7 +33,7 @@ log() { echo "[smoke] $*"; }
 fail() { log "FAIL: $*"; adb exec-out screencap -p > "$OUT/zz-fail.png" 2>/dev/null || true; exit 1; }
 shot() { adb exec-out screencap -p > "$OUT/$1" 2>/dev/null || true; }
 
-python3 ci/mock_jevbot.py --port "$PORT" --token "$TOKEN" --log "$OUT/mock-requests.jsonl" > "$OUT/mock-server.log" 2>&1 &
+python3 ci/mock_jevbot.py --port "$PORT" --token "$TOKEN" --cf-id "$CF_ID" --cf-secret "$CF_SECRET" --log "$OUT/mock-requests.jsonl" > "$OUT/mock-server.log" 2>&1 &
 MOCK_PID=$!
 cleanup() {
   adb logcat -d > "$OUT/logcat.txt" 2>/dev/null || true
@@ -65,6 +68,8 @@ cat > "$OUT/jevbot.xml" <<EOF
     <string name="bot_url">http://10.0.2.2:$PORT/chat</string>
     <string name="bot_token">$TOKEN</string>
     <string name="chat_id">$CHAT</string>
+    <string name="cf_access_client_id">$CF_ID</string>
+    <string name="cf_access_client_secret">$CF_SECRET</string>
 </map>
 EOF
 adb push "$OUT/jevbot.xml" /data/local/tmp/jevbot.xml >/dev/null
@@ -116,11 +121,11 @@ else:
 PY
 }
 
-# Last request the mock got with text $1: checks chat id and bearer token.
+# Last request the mock got with text $1: checks chat id, bearer token and Cloudflare Access headers.
 check_mock_got() {
-  python3 - "$OUT/mock-requests.jsonl" "$1" "$CHAT" "$TOKEN" <<'PY'
+  python3 - "$OUT/mock-requests.jsonl" "$1" "$CHAT" "$TOKEN" "$CF_ID" "$CF_SECRET" <<'PY'
 import json, sys
-path, msg, chat, token = sys.argv[1:]
+path, msg, chat, token, cf_id, cf_secret = sys.argv[1:]
 reqs = [json.loads(l) for l in open(path) if l.strip()]
 hits = [r for r in reqs if r["path"] == "/chat" and json.loads(r["body"]).get("text") == msg]
 assert hits, f"mock never got {msg!r}: {reqs}"
@@ -128,8 +133,36 @@ body = json.loads(hits[-1]["body"])
 assert body.get("chat") == chat, body
 assert set(body) == {"chat", "text"}, body
 assert hits[-1]["auth"] == f"Bearer {token}", hits[-1]["auth"]
-print("[smoke] PASS: mock got", body, "with bearer token")
+assert hits[-1]["cf_id"] == cf_id and hits[-1]["cf_secret"] == cf_secret, hits[-1]
+print("[smoke] PASS: mock got", body, "with bearer token and CF-Access-Client-Id/-Secret")
 PY
+}
+
+# The activity in front right now (dumpsys), e.g. "com.jevbot.widget/.WidgetHostTestActivity".
+resumed() {
+  adb shell dumpsys activity activities | grep -m1 -E "mResumedActivity|ResumedActivity:" | grep -oE "[a-z0-9.]+/[A-Za-z0-9.$]+" | head -1
+}
+# Fail unless the widget host (the "home screen") is the activity in front: no dialog/popup opened.
+assert_widget_in_front() {
+  local r; r=$(resumed)
+  [ "$r" = "$PKG/.WidgetHostTestActivity" ] || fail "$1: expected the widget host in front, got '$r'"
+}
+wait_resumed() {  # $1 = activity suffix, $2 = timeout (s)
+  local waited=0
+  while [ "$waited" -lt "$2" ]; do
+    [ "$(resumed)" = "$PKG/$1" ] && return 0
+    sleep 1; waited=$((waited + 1))
+  done
+  return 1
+}
+tap_widget() {  # $1 = view id in the widget
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  adb shell cat /sdcard/ui.xml > "$OUT/ui-before-tap.xml"
+  X=""; Y=""
+  read -r X Y < <(center_of "$PKG:id/$1" "$OUT/ui-before-tap.xml") || true
+  [ -n "$X" ] || fail "$1 not on screen"
+  log "tapping widget $1 at $X,$Y"
+  adb shell input tap "$X" "$Y"
 }
 
 open_widget_host() {   # extra args go to `am start`
@@ -154,79 +187,96 @@ grep -q "onUpdate ids=" "$OUT/logcat-widget.txt" || fail "provider never got APP
 log "PASS: widget added, APPWIDGET_UPDATE handled, RemoteViews rendered"
 check_no_crash
 
-# ---- 2. Auto-send through the dialog ----
+# ---- 2. Keyboard button -> thin input bar -> reply on the widget ----
 MSG1="hello from ci"
 EXPECT1="PONG from mock JevBot: $MSG1"
-log "starting AskActivity with '$MSG1'"
-adb shell "am start -W -n $PKG/.AskActivity --es com.jevbot.widget.extra.TEXT '$MSG1' --ez com.jevbot.widget.extra.AUTO_SEND true"
-if ! wait_for_text "$EXPECT1" 60 ui-reply.xml; then
-  check_no_crash || true
-  cat "$OUT/mock-server.log" || true
-  fail "reply not shown in dialog"
-fi
-shot 02-dialog-reply.png
-log "PASS: reply shown in dialog"
-check_no_crash
+tap_widget widget_btn_text
+wait_resumed .QuickInputActivity 15 || fail "input bar did not open (in front: $(resumed))"
+wait_for_text "$PKG:id/quick_input" 20 ui-type-bar.xml || fail "input bar not on screen"
+grep -q "$PKG:id/widget_reply" "$OUT/ui-type-bar.xml" || log "note: widget not in the UI dump behind the bar (dump shows the top window)"
+sleep 1
+shot 02-type-bar.png
+adb shell input text "hello%sfrom%sci"
+sleep 1
+shot 03-type-bar-text.png
+adb shell input keyevent 66
+wait_resumed .WidgetHostTestActivity 15 || fail "input bar did not close on send (in front: $(resumed))"
+log "PASS: input bar opened from the widget and closed on send"
+if wait_for_text "Thinking…" 6 ui-widget-thinking.xml; then shot 04-widget-thinking.png; log "PASS: widget showed Thinking…"; fi
+wait_for_text "$EXPECT1" 60 ui-widget-reply.xml || { check_no_crash || true; cat "$OUT/mock-server.log" || true; fail "typed reply not shown on the widget"; }
+grep -qF "$MSG1" "$OUT/ui-widget-reply.xml" || fail "widget question line missing"
+shot 05-widget-reply-typed.png
+assert_widget_in_front "after typed reply"
 check_mock_got "$MSG1"
 PREFS=$(adb shell "run-as $PKG cat shared_prefs/jevbot.xml")
-echo "$PREFS" > "$OUT/prefs-after.xml"
-grep -qF "$EXPECT1" <<<"$PREFS" || fail "last_reply not stored for the widget"
+echo "$PREFS" > "$OUT/prefs-after-typed.xml"
 grep -q 'name="pending" value="false"' <<<"$PREFS" || fail "still pending"
-log "PASS: widget state stored (last_reply)"
+log "PASS: typed message -> JevBot -> reply on the widget"
+check_no_crash
 
-# ---- 3. The widget shows the reply ----
-adb shell input keyevent 4 || true
-open_widget_host
-wait_for_text "$EXPECT1" 30 ui-widget-updated.xml || fail "widget did not update with the reply"
-grep -qF "$MSG1" "$OUT/ui-widget-updated.xml" || fail "widget question line missing"
-shot 03-widget-updated.png
-log "PASS: widget updated with the reply"
+# ---- 3. Mic, no speech service on the device: a note on the widget, no screen ----
+tap_widget widget_btn_mic
+wait_for_text "No speech recognition" 20 ui-mic-no-recognizer.xml || { check_no_crash || true; fail "no 'no speech recognition' note on the widget"; }
+assert_widget_in_front "mic without speech service"
+shot 06-mic-no-recognizer.png
+log "PASS: mic without a speech service -> note on the widget, no dialog"
+check_no_crash
 
-# ---- 4. Mic with no speech recognizer on the device: fallback to typing, no crash ----
-adb shell "am start -W -n $PKG/.AskActivity --es com.jevbot.widget.extra.MODE voice" >/dev/null
-sleep 3
-wait_for_text "$PKG:id/ask_input" 20 ui-voice-unavailable.xml || fail "dialog gone after mic without recognizer"
-shot 04-mic-no-recognizer.png
-check_no_crash || fail "crash on mic without recognizer"
-log "PASS: mic without recognizer falls back to the keyboard"
-adb shell input keyevent 4 || true   # hide keyboard
-adb shell input keyevent 4 || true   # close dialog
+# ---- 4. Mic, speech service but no mic permission: a note on the widget, no screen ----
+open_widget_host --ez com.jevbot.widget.extra.FAKE_RECOGNIZER true   # enables FakeRecognitionService
+adb shell dumpsys package "$PKG" | grep -q -A3 "enabledComponents" || fail "FakeRecognitionService not enabled"
+wait_for_text "$PKG:id/widget_btn_mic" 20 ui-widget-before-perm.xml || fail "widget not shown"
+tap_widget widget_btn_mic
+wait_for_text "Microphone not allowed" 20 ui-mic-no-permission.xml || { check_no_crash || true; fail "no 'microphone not allowed' note"; }
+assert_widget_in_front "mic without permission"
+shot 07-mic-no-permission.png
+log "PASS: mic without permission -> note on the widget, no dialog"
 
-# ---- 5. Mic with a recognizer: widget mic button -> voice text -> JevBot -> reply ----
-open_widget_host --ez com.jevbot.widget.extra.FAKE_SPEECH true   # enables FakeSpeechActivity
-adb shell dumpsys package "$PKG" | grep -q -A2 "enabledComponents" || fail "FakeSpeechActivity not enabled"
-wait_for_text "$PKG:id/widget_btn_mic" 30 ui-widget-before-mic.xml || fail "widget not shown before mic tap"
-read -r MX MY < <(center_of "$PKG:id/widget_btn_mic" "$OUT/ui-widget-before-mic.xml")
-log "tapping widget mic at $MX,$MY"
-adb shell input tap "$MX" "$MY"
+# ---- 5. Mic with permission: foreground service listens, text -> JevBot -> reply on the widget ----
+adb shell pm grant "$PKG" android.permission.RECORD_AUDIO
 VOICE="hello from voice"
 EXPECT_V="PONG from mock JevBot: $VOICE"
-wait_for_text "$EXPECT_V" 60 ui-voice-reply.xml || { check_no_crash || true; fail "voice text did not reach JevBot / reply not shown"; }
-shot 05-mic-reply.png
+tap_widget widget_btn_mic
+fgs=0
+for _ in $(seq 1 8); do
+  adb shell dumpsys activity services "$PKG" > "$OUT/dumpsys-services.txt" 2>/dev/null || true
+  if grep -q "VoiceService" "$OUT/dumpsys-services.txt" && grep -q "isForeground=true" "$OUT/dumpsys-services.txt"; then fgs=1; break; fi
+  sleep 0.5
+done
+[ "$fgs" = 1 ] || fail "VoiceService did not run as a foreground service"
+log "PASS: VoiceService running as a foreground service"
+assert_widget_in_front "while listening"
+wait_for_text "Listening" 10 ui-mic-listening.xml && shot 08-mic-listening.png || log "note: missed the Listening… state"
+assert_widget_in_front "while listening (2)"
+wait_for_text "$EXPECT_V" 60 ui-mic-reply.xml || { check_no_crash || true; fail "voice text did not reach JevBot / reply not on the widget"; }
+grep -qF "$VOICE" "$OUT/ui-mic-reply.xml" || fail "heard text not shown as the question"
+shot 09-mic-reply.png
+assert_widget_in_front "after voice reply"
 check_mock_got "$VOICE"
-log "PASS: widget mic -> recognized text -> JevBot -> reply in dialog"
-adb shell input keyevent 4 || true
-open_widget_host --ez com.jevbot.widget.extra.FAKE_SPEECH false
-wait_for_text "$EXPECT_V" 30 ui-widget-voice.xml || fail "widget did not update with the voice reply"
-shot 06-widget-after-voice.png
-log "PASS: widget shows the voice reply"
-check_no_crash
-
-# ---- 6. Typed input: type into the dialog and press Enter ----
-typed_ok=1
-adb shell "am start -W -n $PKG/.AskActivity --es com.jevbot.widget.extra.MODE text" >/dev/null
+adb logcat -d -s JevBotVoice:I > "$OUT/logcat-voice.txt" || true
+cat "$OUT/logcat-voice.txt" | tail -5
 sleep 2
-adb shell input text "second%sping"
-sleep 1
-adb shell input keyevent 66
-if wait_for_text "PONG from mock JevBot: second ping" 45 ui-typed.xml; then
-  log "PASS: typed message answered"
-else
-  typed_ok=0
-  log "WARN: typed-input step did not show the reply"
-fi
-shot 07-typed.png
+adb shell dumpsys activity services "$PKG" > "$OUT/dumpsys-services-after.txt" 2>/dev/null || true
+grep -q "VoiceService" "$OUT/dumpsys-services-after.txt" && fail "VoiceService still running after the reply"
+log "PASS: widget mic -> speech -> JevBot -> reply on the widget, no dialog, service stopped"
 check_no_crash
 
-if [ "$typed_ok" = 0 ] && [ "$STRICT_TYPED" = 1 ]; then exit 1; fi
+# ---- 6. Settings screen: Cloudflare fields + Test connection through the mock ----
+adb shell "am start -W -n $PKG/.SettingsActivity" >/dev/null
+wait_for_text "Cloudflare Access Client ID" 20 ui-settings.xml || fail "Cloudflare fields missing in settings"
+grep -qF "$CF_ID" "$OUT/ui-settings.xml" || fail "saved Cloudflare client id not shown"
+shot 10-settings.png
+TX=""; TY=""
+read -r TX TY < <(center_of "$PKG:id/settings_test" "$OUT/ui-settings.xml" 2>/dev/null) || true
+if [ -n "$TX" ]; then
+  adb shell input tap "$TX" "$TY"
+  wait_for_text "Connected. JevBot said" 30 ui-settings-test.xml || fail "Test connection failed"
+  shot 11-settings-test.png
+  check_mock_got "/help"
+  log "PASS: Test connection (/help) got through with the Cloudflare headers"
+else
+  log "note: Test connection button not visible without scrolling; skipped"
+fi
+check_no_crash
+
 log "smoke test done: all checks passed"

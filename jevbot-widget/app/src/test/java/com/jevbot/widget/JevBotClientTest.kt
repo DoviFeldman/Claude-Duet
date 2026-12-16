@@ -21,6 +21,8 @@ class JevBotClientTest {
     @Volatile private var lastBody: String = ""
     @Volatile private var lastAuth: String? = null
     @Volatile private var lastPath: String = ""
+    @Volatile private var lastHeaders: Map<String, String> = emptyMap()
+    @Volatile private var extraResponseHeaders = ""
     @Volatile private var status = 200
     @Volatile private var response = """{"reply":"pong","ms":12}"""
 
@@ -55,6 +57,7 @@ class JevBotClientTest {
         val headers = lines.drop(1).filter { it.contains(":") }
             .associate { it.substringBefore(":").trim().lowercase() to it.substringAfter(":").trim() }
         lastAuth = headers["authorization"]
+        lastHeaders = headers
         val len = headers["content-length"]?.toInt() ?: 0
         val body = ByteArray(len)
         var read = 0
@@ -67,7 +70,7 @@ class JevBotClientTest {
         val bytes = response.toByteArray(Charsets.UTF_8)
         val out = c.getOutputStream()
         out.write(("HTTP/1.1 $status X\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\n" +
-            "Connection: close\r\n\r\n").toByteArray(Charsets.UTF_8))
+            extraResponseHeaders + "Connection: close\r\n\r\n").toByteArray(Charsets.UTF_8))
         out.write(bytes)
         out.flush()
     }
@@ -92,6 +95,26 @@ class JevBotClientTest {
         assertEquals("Bearer s3cret", lastAuth)
         assertEquals("/chat", lastPath)
         assertEquals(JevBotClient.DEFAULT_CHAT_ID, JSONObject(lastBody).getString("chat"))
+    }
+
+    @Test
+    fun sendsCloudflareAccessHeaders() {
+        val headers = JevBotClient.cloudflareHeaders(" abc.access ", "s3cr3t")
+        val r = JevBotClient().send(base, "", "widget", "hi", headers)
+        assertEquals(JevBotClient.Result.Ok("pong", 12), r)
+        assertEquals("abc.access", lastHeaders["cf-access-client-id"])
+        assertEquals("s3cr3t", lastHeaders["cf-access-client-secret"])
+        assertEquals(null, lastAuth)
+        assertEquals(emptyMap<String, String>(), JevBotClient.cloudflareHeaders("", " "))
+    }
+
+    @Test
+    fun reportsCloudflareLoginRedirect() {
+        status = 302
+        response = ""
+        extraResponseHeaders = "Location: https://team.cloudflareaccess.com/cdn-cgi/access/login/jevbot.example.com\r\n"
+        val r = JevBotClient().send(base, "", "c", "x")
+        assertTrue(r.toString(), r is JevBotClient.Result.Error && r.message.contains("Cloudflare Access"))
     }
 
     @Test

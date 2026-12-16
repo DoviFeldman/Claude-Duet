@@ -25,13 +25,29 @@ class Prefs(context: Context) {
         get() = (sp.getString(KEY_CHAT, "") ?: "").ifBlank { JevBotClient.DEFAULT_CHAT_ID }
         set(v) = sp.edit().putString(KEY_CHAT, v.trim()).apply()
 
+    /** Cloudflare Access service token (optional), sent as CF-Access-Client-Id / CF-Access-Client-Secret. */
+    var cfClientId: String
+        get() = sp.getString(KEY_CF_ID, "") ?: ""
+        set(v) = sp.edit().putString(KEY_CF_ID, v.trim()).apply()
+
+    var cfClientSecret: String
+        get() = sp.getString(KEY_CF_SECRET, "") ?: ""
+        set(v) = sp.edit().putString(KEY_CF_SECRET, v.trim()).apply()
+
+    val extraHeaders: Map<String, String> get() = JevBotClient.cloudflareHeaders(cfClientId, cfClientSecret)
+
+    /** Short transient line on the widget: "Listening…", or why voice input didn't work. Empty = none. */
+    var status: String
+        get() = sp.getString(KEY_STATUS, "") ?: ""
+        set(v) { sp.edit().putString(KEY_STATUS, v).commit() }
+
     val lastQuestion: String get() = sp.getString(KEY_LAST_Q, "") ?: ""
     val lastReply: String get() = sp.getString(KEY_LAST_REPLY, "") ?: ""
     val lastAt: Long get() = sp.getLong(KEY_LAST_AT, 0L)
     val pending: Boolean get() = sp.getBoolean(KEY_PENDING, false)
 
     fun markPending(question: String) {
-        sp.edit().putString(KEY_LAST_Q, question).putBoolean(KEY_PENDING, true).commit()
+        sp.edit().putString(KEY_LAST_Q, question).putBoolean(KEY_PENDING, true).putString(KEY_STATUS, "").commit()
     }
 
     fun saveExchange(question: String, reply: String) {
@@ -54,5 +70,8 @@ class Prefs(context: Context) {
         const val KEY_LAST_REPLY = "last_reply"
         const val KEY_LAST_AT = "last_at"
         const val KEY_PENDING = "pending"
+        const val KEY_CF_ID = "cf_access_client_id"
+        const val KEY_CF_SECRET = "cf_access_client_secret"
+        const val KEY_STATUS = "status"
     }
 }

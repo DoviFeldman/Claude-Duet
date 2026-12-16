@@ -2,14 +2,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Only used by the in-dialog SpeechRecognizer fallback; asked for at runtime, never at install. -->
+    <!-- The widget's mic button (VoiceService). Asked for at runtime in the app, never at install. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- VoiceService is a short foreground service while it listens (Android 9 needs that for the mic). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 
-    <!-- Android 11+ package visibility: lets us see which app handles voice input. Harmless on Android 9. -->
+    <!-- Android 11+ package visibility: lets us find the phone's speech service. Harmless on Android 9. -->
     <queries>
-        <intent>
-            <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
-        </intent>
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
@@ -36,16 +36,23 @@
             </intent-filter>
         </activity>
 
-        <!-- Not exported: only our own widget/app can open it (the debug build exports it for the CI smoke test). -->
+        <!-- The keyboard button's thin input bar. Not exported: only the widget opens it. -->
         <activity
-            android:name=".AskActivity"
+            android:name=".QuickInputActivity"
             android:excludeFromRecents="true"
             android:exported="false"
             android:label="@string/app_name"
             android:launchMode="singleTask"
-            android:taskAffinity="com.jevbot.widget.ask"
-            android:theme="@style/Theme.JevBot.Dialog"
+            android:noHistory="true"
+            android:taskAffinity="com.jevbot.widget.input"
+            android:theme="@style/Theme.JevBot.QuickInput"
             android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
+
+        <!-- The widget's mic button: listens and sends, no screen. -->
+        <service
+            android:name=".VoiceService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <receiver
             android:name=".JevBotWidgetProvider"

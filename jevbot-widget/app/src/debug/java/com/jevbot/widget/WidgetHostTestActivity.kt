@@ -19,7 +19,7 @@ import android.widget.TextView
  * Binding without the "Allow app to create widgets" prompt needs `adb shell appwidget grantbind --package
  * com.jevbot.widget` first. The widget id is kept, so relaunching shows the same (updated) widget.
  *
- * Extra EXTRA_FAKE_SPEECH (boolean) turns the debug-only FakeSpeechActivity on or off. An app may change its own
+ * Extra EXTRA_FAKE_RECOGNIZER (boolean) turns the debug-only FakeRecognitionService on or off. An app may change its own
  * components; on Android 9 the adb shell may not (`pm enable` is refused), so the test goes through here.
  */
 class WidgetHostTestActivity : Activity() {
@@ -28,10 +28,10 @@ class WidgetHostTestActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         host = AppWidgetHost(applicationContext, HOST_ID)
-        if (intent.hasExtra(EXTRA_FAKE_SPEECH)) {
-            val on = intent.getBooleanExtra(EXTRA_FAKE_SPEECH, false)
+        if (intent.hasExtra(EXTRA_FAKE_RECOGNIZER)) {
+            val on = intent.getBooleanExtra(EXTRA_FAKE_RECOGNIZER, false)
             packageManager.setComponentEnabledSetting(
-                ComponentName(this, FakeSpeechActivity::class.java),
+                ComponentName(this, FakeRecognitionService::class.java),
                 if (on) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
                 PackageManager.DONT_KILL_APP,
             )
@@ -81,6 +81,6 @@ class WidgetHostTestActivity : Activity() {
 
     companion object {
         private const val HOST_ID = 4242
-        const val EXTRA_FAKE_SPEECH = "com.jevbot.widget.extra.FAKE_SPEECH"
+        const val EXTRA_FAKE_RECOGNIZER = "com.jevbot.widget.extra.FAKE_RECOGNIZER"
     }
 }

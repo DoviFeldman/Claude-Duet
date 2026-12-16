@@ -7,8 +7,16 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import android.view.View
 import android.widget.RemoteViews
 
+/**
+ * The home-screen widget. Everything happens on the widget itself:
+ *  - mic button: VoiceService listens (a short foreground service), the widget shows "Listening…", then
+ *    "Thinking…", then JevBot's reply;
+ *  - keyboard button: QuickInputActivity, a thin transparent input bar above the keyboard (RemoteViews can't
+ *    hold a text field), which closes on send; the reply shows on the widget.
+ */
 class JevBotWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
@@ -22,6 +30,7 @@ class JevBotWidgetProvider : AppWidgetProvider() {
         private const val REQ_TEXT = 1
         private const val REQ_VOICE = 2
         private const val REQ_OPEN = 3
+        private const val REQ_SETTINGS = 4
 
         fun updateAll(context: Context) {
             val manager = AppWidgetManager.getInstance(context) ?: return
@@ -56,24 +65,51 @@ class JevBotWidgetProvider : AppWidgetProvider() {
                     reply = prefs.lastReply
                 }
             }
+            val status = if (prefs.isConfigured) prefs.status else ""
+            views.setTextViewText(R.id.widget_status, status)
+            views.setViewVisibility(R.id.widget_status, if (status.isEmpty()) View.GONE else View.VISIBLE)
             views.setTextViewText(R.id.widget_question, question)
-            views.setViewVisibility(R.id.widget_question, if (question.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE)
+            views.setViewVisibility(R.id.widget_question, if (question.isEmpty()) View.GONE else View.VISIBLE)
             views.setTextViewText(R.id.widget_reply, reply)
 
-            views.setOnClickPendingIntent(R.id.widget_btn_text, askIntent(context, AskActivity.MODE_TEXT, REQ_TEXT))
-            views.setOnClickPendingIntent(R.id.widget_btn_mic, askIntent(context, AskActivity.MODE_VOICE, REQ_VOICE))
-            views.setOnClickPendingIntent(R.id.widget_reply_area, askIntent(context, AskActivity.MODE_VIEW, REQ_OPEN))
+            if (prefs.isConfigured) {
+                views.setOnClickPendingIntent(R.id.widget_btn_text, typeIntent(context, REQ_TEXT))
+                views.setOnClickPendingIntent(R.id.widget_btn_mic, voiceIntent(context))
+                views.setOnClickPendingIntent(R.id.widget_reply_area, typeIntent(context, REQ_OPEN))
+            } else {
+                val settings = settingsIntent(context)
+                views.setOnClickPendingIntent(R.id.widget_btn_text, settings)
+                views.setOnClickPendingIntent(R.id.widget_btn_mic, settings)
+                views.setOnClickPendingIntent(R.id.widget_reply_area, settings)
+            }
             return views
         }
 
-        private fun askIntent(context: Context, mode: String, requestCode: Int): PendingIntent {
-            val intent = Intent(context, AskActivity::class.java).apply {
-                action = "com.jevbot.widget.ASK_$mode" // distinct action so the PendingIntents never merge
-                putExtra(AskActivity.EXTRA_MODE, mode)
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+        private fun typeIntent(context: Context, requestCode: Int): PendingIntent {
+            val intent = Intent(context, QuickInputActivity::class.java).apply {
+                action = "com.jevbot.widget.TYPE_$requestCode" // distinct so the PendingIntents never merge
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or
+                    Intent.FLAG_ACTIVITY_NO_ANIMATION
             }
             return PendingIntent.getActivity(
                 context, requestCode, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+
+        private fun voiceIntent(context: Context): PendingIntent {
+            val intent = Intent(context, VoiceService::class.java).setAction(VoiceService.ACTION_TOGGLE)
+            // A foreground service: on Android 9 an app in the background may only use the mic from one.
+            return PendingIntent.getForegroundService(
+                context, REQ_VOICE, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+
+        private fun settingsIntent(context: Context): PendingIntent {
+            val intent = Intent(context, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            return PendingIntent.getActivity(
+                context, REQ_SETTINGS, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
         }
