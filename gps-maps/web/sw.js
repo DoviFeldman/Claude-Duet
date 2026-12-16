@@ -1,13 +1,14 @@
 /* Service worker: offline app shell, cached map tiles/styles/fonts,
  * and byte-range serving of a fully downloaded PMTiles region file. */
-const VERSION = "v1";
+const VERSION = "v2";
 const SHELL = "gpsmaps-shell-" + VERSION;
 const TILES = "gpsmaps-tiles";     // OpenFreeMap tiles/styles/glyphs (cache-first)
 const PMTILES = "gpsmaps-pmtiles"; // whole region .pmtiles files (written by app.js)
+const DATA = "gpsmaps-data";       // road graph for the built-in router
 
 const SHELL_FILES = [
-  "./", "index.html", "style.css", "app.js", "config.js", "manifest.webmanifest",
-  "vendor/maplibre-gl.js", "vendor/maplibre-gl.css", "vendor/pmtiles.js", "vendor/basemaps.js",
+  "./", "index.html", "style.css", "app.js", "config.js", "boot.js", "router-worker.js", "manifest.webmanifest",
+  "vendor/maplibre-gl.js", "vendor/maplibre-gl.css", "vendor/pmtiles.js", "vendor/basemaps.js", "vendor/fflate.min.js",
   "icons/icon.svg", "icons/icon-192.png", "icons/icon-512.png",
   "assets/sprites/light.json", "assets/sprites/light.png", "assets/sprites/light@2x.json", "assets/sprites/light@2x.png"
 ];
@@ -80,13 +81,31 @@ self.addEventListener("fetch", (e) => {
     return;
   }
 
-  // Same-origin app shell & assets: stale-while-revalidate. Never cache the API.
+  // Road graph: serve the cached copy at once and refresh it in the background.
+  if (url.origin === self.location.origin && /\/data\/[^/]+\.gmg$/.test(url.pathname)) {
+    e.respondWith((async () => {
+      const cache = await caches.open(DATA);
+      const hit = await cache.match(req, { ignoreSearch: true });
+      const net = fetch(req).then((res) => { if (res.ok && res.status === 200) cache.put(req, res.clone()); return res; }).catch(() => null);
+      if (hit) { e.waitUntil(net); return hit; }
+      return (await net) || new Response("Offline", { status: 503 });
+    })());
+    return;
+  }
+
+  // Same-origin app shell & assets: network first (fresh deploys show up at once),
+  // cached copy when offline. Never cache the API.
   if (url.origin === self.location.origin && !url.pathname.startsWith("/api/")) {
     e.respondWith((async () => {
       const cache = await caches.open(SHELL);
-      const hit = await cache.match(req, { ignoreSearch: true });
-      const net = fetch(req).then((res) => { if (res.ok && res.status === 200) cache.put(req, res.clone()); return res; }).catch(() => null);
-      return hit || (await net) || new Response("Offline", { status: 503 });
+      try {
+        const res = await fetch(req);
+        if (res.ok && res.status === 200) cache.put(req, res.clone());
+        return res;
+      } catch (err) {
+        const hit = await cache.match(req, { ignoreSearch: true });
+        return hit || new Response("Offline", { status: 503 });
+      }
     })());
   }
 });

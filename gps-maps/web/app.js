@@ -1,6 +1,8 @@
-/* GPS Maps - self-hosted, Google-free map + routing web app.
+/* GPS Maps - Google-free map + routing web app.
  * MapLibre GL JS + OpenStreetMap vector tiles (OpenFreeMap or self-hosted PMTiles),
- * Photon/Nominatim search, GraphHopper routing, offline caching via service worker.
+ * Photon/Nominatim search, routing in the browser on a prebuilt Chicago road graph
+ * (router-worker.js) or on a self-hosted GraphHopper, offline caching via service worker.
+ * Written as plain ES2017 so it also runs in old Android WebViews (see boot.js).
  * Inside the Android app, location and offline PMTiles come from the native side
  * through window.AndroidBridge (see android/app/src/main/java/.../WebBridge.kt).
  */
@@ -36,7 +38,8 @@
   const imperial = () => CFG.units === "imperial" || (CFG.units !== "metric" && /^en-(US|LR|MM)/.test(navigator.language || ""));
 
   function absUrl(u) { return new URL(u, location.href).href; }
-  function routerBase() { return absUrl(String(CFG.routerUrl || "/api").replace(/\/+$/, "") + "/"); }
+  function routerBase() { return CFG.routerUrl ? absUrl(String(CFG.routerUrl).replace(/\/+$/, "") + "/") : ""; }
+  const LEGACY = !!window.GPSMAPS_LEGACY;
 
   // ---------- UI helpers ----------
   let toastTimer = null;
@@ -62,8 +65,63 @@
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
 
   // ---------- map styles ----------
-  const protocol = new pmtiles.Protocol();
-  maplibregl.addProtocol("pmtiles", protocol.tile);
+  let protocol = null;
+  if (!LEGACY && window.pmtiles) {
+    protocol = new pmtiles.Protocol();
+    maplibregl.addProtocol("pmtiles", protocol.tile);
+  }
+
+  // Google-Maps-like style for MapLibre 1.x (old WebViews), on OpenFreeMap's
+  // OpenMapTiles-schema vector tiles and fonts.
+  function legacyStyle() {
+    const F = ["Noto Sans Regular"];
+    const road = (id, filter, color, w, minzoom) => ({
+      id, type: "line", source: "omt", "source-layer": "transportation", minzoom: minzoom || 0, filter,
+      layout: { "line-join": "round", "line-cap": "round" },
+      paint: { "line-color": color, "line-width": ["interpolate", ["exponential", 1.5], ["zoom"], 8, w[0], 13, w[1], 18, w[2]] }
+    });
+    return {
+      version: 8,
+      glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+      sources: { omt: { type: "vector", url: CFG.onlineTiles,
+        attribution: '<a href="https://openfreemap.org">OpenFreeMap</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' } },
+      layers: [
+        { id: "bg", type: "background", paint: { "background-color": "#f5f3ef" } },
+        { id: "park", type: "fill", source: "omt", "source-layer": "park", paint: { "fill-color": "#c6e8c4" } },
+        { id: "landcover", type: "fill", source: "omt", "source-layer": "landcover",
+          filter: ["in", "class", "grass", "wood", "farmland"], paint: { "fill-color": "#d4ecd0", "fill-opacity": 0.7 } },
+        { id: "landuse", type: "fill", source: "omt", "source-layer": "landuse",
+          filter: ["in", "class", "hospital", "school", "university", "cemetery"], paint: { "fill-color": "#ebe7e0" } },
+        { id: "water", type: "fill", source: "omt", "source-layer": "water", paint: { "fill-color": "#9cc0f9" } },
+        { id: "waterway", type: "line", source: "omt", "source-layer": "waterway", paint: { "line-color": "#9cc0f9", "line-width": 1.5 } },
+        { id: "building", type: "fill", source: "omt", "source-layer": "building", minzoom: 14,
+          paint: { "fill-color": "#e8e5e0", "fill-outline-color": "#dcd8d2" } },
+        road("road-minor-case", ["in", "class", "minor", "service", "tertiary"], "#dadce0", [0.5, 2.5, 18], 12),
+        road("road-minor", ["in", "class", "minor", "service", "tertiary"], "#ffffff", [0.3, 1.8, 15], 12),
+        road("road-path", ["in", "class", "path", "track"], "#c9c4bb", [0.2, 0.6, 2], 14),
+        road("road-major-case", ["in", "class", "primary", "secondary", "trunk"], "#e3b55b", [0.8, 4, 24]),
+        road("road-major", ["in", "class", "primary", "secondary", "trunk"], "#fde293", [0.5, 3, 20]),
+        road("road-motorway-case", ["==", "class", "motorway"], "#e09d3a", [1.2, 4.5, 26]),
+        road("road-motorway", ["==", "class", "motorway"], "#f6c26b", [0.8, 3.5, 22]),
+        road("rail", ["==", "class", "rail"], "#bdbdbd", [0.3, 1, 2], 12),
+        { id: "road-label", type: "symbol", source: "omt", "source-layer": "transportation_name", minzoom: 13,
+          layout: { "symbol-placement": "line", "text-field": "{name}", "text-font": F, "text-size": 11 },
+          paint: { "text-color": "#5f6368", "text-halo-color": "#ffffff", "text-halo-width": 1.5 } },
+        { id: "water-label", type: "symbol", source: "omt", "source-layer": "water_name",
+          layout: { "text-field": "{name}", "text-font": F, "text-size": 13 },
+          paint: { "text-color": "#3367d6", "text-halo-color": "#ffffff", "text-halo-width": 1 } },
+        { id: "poi-label", type: "symbol", source: "omt", "source-layer": "poi", minzoom: 15,
+          filter: ["<=", "rank", 20],
+          layout: { "text-field": "{name}", "text-font": F, "text-size": 11, "text-max-width": 8 },
+          paint: { "text-color": "#6b6b6b", "text-halo-color": "#ffffff", "text-halo-width": 1 } },
+        { id: "place-label", type: "symbol", source: "omt", "source-layer": "place",
+          filter: ["in", "class", "city", "town", "suburb", "neighbourhood", "village"],
+          layout: { "text-field": "{name}", "text-font": F, "text-max-width": 8,
+            "text-size": ["match", ["get", "class"], "city", 16, "town", 14, "suburb", 13, 12] },
+          paint: { "text-color": "#3c4043", "text-halo-color": "#ffffff", "text-halo-width": 1.5 } }
+      ]
+    };
+  }
 
   // pmtiles Source that reads byte ranges from the offline file via the native bridge.
   class NativeSource {
@@ -102,6 +160,7 @@
   let mapMode = "online"; // native | pmtiles | online
   async function chooseStyle() {
     const want = CFG.mapSource || "auto";
+    if (LEGACY) { mapMode = "online (legacy engine)"; return legacyStyle(); }
     if (Native && Native.hasOfflineMap && Native.hasOfflineMap() && want !== "online") {
       try {
         const p = new pmtiles.PMTiles(new NativeSource());
@@ -144,19 +203,34 @@
       zoom: CFG.zoom,
       attributionControl: false,
       hash: false,
-      maxPitch: 60
+      maxPitch: 60,
+      // keep the last frame in the canvas: avoids blank map areas with software GL
+      // (old WebViews, emulators, headless browsers) when the page is re-composited
+      preserveDrawingBuffer: true,
+      canvasContextAttributes: { preserveDrawingBuffer: true, antialias: false }
     });
     window.__map = map; // for debugging / tests
+    if (CFG.canvasMirror || /[?&]mirror=1/.test(location.search)) setupCanvasMirror();
     map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-left");
     map.addControl(new maplibregl.ScaleControl({ unit: imperial() ? "imperial" : "metric" }), "bottom-left");
 
     map.on("load", () => {
       addOverlayLayers();
       if (myLoc) updateLocationLayer();
+      console.log("GPSMAPS map loaded (" + mapMode + ", MapLibre " + (maplibregl.getVersion ? maplibregl.getVersion() : maplibregl.version) + ")");
+      document.body.classList.add("map-ready");
+      applyHashRoute();
     });
+    let mapErrors = 0;
     map.on("error", (e) => {
       // Missing glyph ranges / offline tiles produce errors; don't spam the user.
-      console.warn("map error", e && e.error && e.error.message);
+      if (mapErrors++ < 5) console.warn("GPSMAPS map error: " + (e && e.error && e.error.message));
+    });
+    let lastRenderLog = 0;
+    map.on("idle", () => {
+      if (Date.now() - lastRenderLog < 4000) return;
+      lastRenderLog = Date.now();
+      setTimeout(logRenderState, 500);
     });
     map.on("dragstart", () => setFollow(false));
     map.on("moveend", () => {
@@ -165,6 +239,53 @@
     map.on("contextmenu", (e) => dropPin(e.lngLat));
     setupLongPress();
     updateDrawerStatus();
+  }
+
+  // Android emulator workaround: its GPU emulation draws WebGL fine, but the stock
+  // WebView 66 never puts GPU-backed canvases (WebGL or 2D) on screen. Copy finished
+  // frames into an <img> above the map (images are composited normally). Only enabled by
+  // the Android app on emulators (WebBridge.getConfig), or with ?mirror=1.
+  function setupCanvasMirror() {
+    const gl = map.getCanvas();
+    const img = document.createElement("img");
+    img.className = "map-mirror";
+    img.alt = "";
+    img.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;";
+    gl.parentNode.insertBefore(img, gl.nextSibling);
+    let busy = false, again = false, frames = 0;
+    function copy() {
+      if (busy) { again = true; return; }
+      busy = true;
+      try {
+        img.src = gl.toDataURL("image/jpeg", 0.85);
+        if (++frames % 50 === 1) console.log("GPSMAPS canvas mirror: frame " + frames);
+      } catch (e) { console.warn("GPSMAPS canvas mirror failed: " + e.message); }
+      setTimeout(() => { busy = false; if (again) { again = false; copy(); } }, 300);
+    }
+    map.on("render", copy);
+    map.on("idle", copy);
+    console.log("GPSMAPS canvas mirror on");
+  }
+
+  // Diagnostics for CI: are tiles loaded, and does the canvas actually contain a map?
+  let lastRenderMsg = "";
+  function logRenderState() {
+    const src = Object.keys(map.getStyle().sources).filter((k) => map.getSource(k).type === "vector")[0];
+    let n = -1, painted = -1;
+    try { n = src ? map.querySourceFeatures(src, { sourceLayer: "transportation" }).length : -1; } catch (err) { /* ignore */ }
+    try {
+      const c = document.createElement("canvas"); c.width = 48; c.height = 48;
+      const ctx = c.getContext("2d");
+      ctx.drawImage(map.getCanvas(), 0, 0, 48, 48);
+      const d = ctx.getImageData(0, 0, 48, 48).data;
+      const seen = {};
+      for (let i = 0; i < d.length; i += 4) seen[(d[i] >> 4) + "," + (d[i + 1] >> 4) + "," + (d[i + 2] >> 4)] = 1;
+      painted = Object.keys(seen).length;
+    } catch (err) { /* ignore */ }
+    const msg = "GPSMAPS render: source=" + src + " road features=" + n + " canvas colours=" + painted +
+      " canvas=" + map.getCanvas().width + "x" + map.getCanvas().height + " zoom=" + map.getZoom().toFixed(1);
+    if (msg !== lastRenderMsg) console.log(msg);
+    lastRenderMsg = msg;
   }
 
   function setupLongPress() {
@@ -197,6 +318,10 @@
       layout: { "line-join": "round", "line-cap": "round" },
       paint: { "line-color": "#4285f4", "line-width": ["interpolate", ["linear"], ["zoom"], 5, 3, 16, 8] } });
 
+    map.addSource("route-ends", { type: "geojson", data: emptyFC() });
+    map.addLayer({ id: "route-start", type: "circle", source: "route-ends",
+      paint: { "circle-radius": 6, "circle-color": "#ffffff", "circle-stroke-color": "#202124", "circle-stroke-width": 2.5 } });
+
     map.addSource("me-acc", { type: "geojson", data: emptyFC() });
     map.addLayer({ id: "me-acc", type: "fill", source: "me-acc",
       paint: { "fill-color": "#4285f4", "fill-opacity": 0.15, "fill-outline-color": "#4285f4" } });
@@ -227,8 +352,13 @@
     map.getSource("me-acc").setData(myLoc.acc ? circlePolygon(myLoc.lon, myLoc.lat, myLoc.acc) : emptyFC());
   }
 
+  let loggedLoc = null;
   function onLocation(loc) {
     myLoc = loc;
+    if (!loggedLoc || Math.abs(loggedLoc.lat - loc.lat) + Math.abs(loggedLoc.lon - loc.lon) > 0.001) {
+      loggedLoc = loc;
+      console.log("GPSMAPS location " + loc.lat.toFixed(5) + "," + loc.lon.toFixed(5) + " ±" + Math.round(loc.acc || 0) + "m (" + loc.source + ")");
+    }
     updateLocationLayer();
     if (!map) return;
     if (firstFix) {
@@ -267,20 +397,44 @@
   }
 
   // ---------- search ----------
-  function searchUrl(q) {
-    const c = map ? map.getCenter() : { lat: 0, lng: 0 };
-    const base = String(CFG.searchUrl).replace(/\/+$/, "");
-    if (CFG.searchType === "nominatim") {
-      const u = base.endsWith("/search") ? base : base + "/search";
-      return u + "?format=jsonv2&addressdetails=1&limit=8&q=" + encodeURIComponent(q);
-    }
-    let u = base + "?limit=8&q=" + encodeURIComponent(q);
-    if (map && map.getZoom() > 4) u += "&lat=" + c.lat.toFixed(4) + "&lon=" + c.lng.toFixed(4);
-    return u;
+  // Bias point: the map centre when zoomed into the Chicago area, else Chicago itself.
+  function biasPoint() {
+    const b = CFG.biasCenter || [-87.6298, 41.8781];
+    if (!map) return { lon: b[0], lat: b[1] };
+    const c = map.getCenter();
+    const near = Math.abs(c.lng - b[0]) < 1.5 && Math.abs(c.lat - b[1]) < 1.5 && map.getZoom() > 8;
+    return near ? { lon: c.lng, lat: c.lat } : { lon: b[0], lat: b[1] };
   }
 
-  function parseResults(json) {
-    if (CFG.searchType === "nominatim") {
+  function searchUrl(q, type, baseUrl) {
+    const p = biasPoint();
+    const base = String(baseUrl).replace(/\/+$/, "");
+    if (type === "nominatim") {
+      const u = /\/search$/.test(base) ? base : base + "/search";
+      // viewbox biases (bounded=0) results to ~70 km around the bias point
+      const vb = [p.lon - 0.8, p.lat + 0.6, p.lon + 0.8, p.lat - 0.6].map((x) => x.toFixed(3)).join(",");
+      return u + "?format=jsonv2&addressdetails=1&limit=8&viewbox=" + vb + "&bounded=0&q=" + encodeURIComponent(q);
+    }
+    return base + "?limit=8&lang=en&lat=" + p.lat.toFixed(4) + "&lon=" + p.lon.toFixed(4) +
+      "&location_bias_scale=0.3&q=" + encodeURIComponent(q);
+  }
+
+  async function geocode(q) {
+    const tries = [[CFG.searchType || "photon", CFG.searchUrl]];
+    if (CFG.fallbackSearchUrl && CFG.fallbackSearchUrl !== CFG.searchUrl) tries.push(["nominatim", CFG.fallbackSearchUrl]);
+    let lastErr = null;
+    for (let i = 0; i < tries.length; i++) {
+      try {
+        const r = await withTimeout(fetch(searchUrl(q, tries[i][0], tries[i][1]), { headers: { Accept: "application/json" } }), 8000);
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return parseResults(await r.json(), tries[i][0]);
+      } catch (e) { lastErr = e; console.warn("search via " + tries[i][1] + " failed: " + e.message); }
+    }
+    throw lastErr;
+  }
+
+  function parseResults(json, type) {
+    if (type === "nominatim") {
       return (json || []).map((r) => {
         const parts = String(r.display_name || "").split(",");
         return { name: r.name || parts[0], sub: parts.slice(1).join(",").trim(), lon: +r.lon, lat: +r.lat };
@@ -326,9 +480,7 @@
       timer = setTimeout(async () => {
         const my = ++seq;
         try {
-          const r = await fetch(searchUrl(q), { headers: { Accept: "application/json" } });
-          if (!r.ok) throw new Error("HTTP " + r.status);
-          const items = parseResults(await r.json());
+          const items = await geocode(q);
           if (my === seq) render(items);
         } catch (e) {
           if (my === seq) { list.innerHTML = '<li class="r-empty">Search unavailable (' + esc(e.message) + ")</li>"; list.classList.remove("hidden"); }
@@ -384,25 +536,127 @@
     document.body.classList.remove("sheet-open");
   }
 
+  // ---------- built-in router: prebuilt road graph + A* in a Web Worker ----------
+  const Router = (function () {
+    let worker = null, ready = null, seq = 0, status = "not loaded yet";
+    const pending = {};
+    function text(u) {
+      return fetch(u).then((r) => { if (!r.ok) throw new Error(u + ": HTTP " + r.status); return r.text(); });
+    }
+    function scriptTag(src) {
+      return new Promise((res, rej) => {
+        const el = document.createElement("script");
+        el.src = src; el.onload = res; el.onerror = () => rej(new Error("cannot load " + src));
+        document.head.appendChild(el);
+      });
+    }
+    // The worker is created from a Blob of (fflate + router-worker.js), which works the
+    // same on GitHub Pages, a local server and inside the Android app's asset loader.
+    async function startWorker() {
+      const parts = await Promise.all([text("vendor/fflate.min.js"), text("router-worker.js")]);
+      const url = URL.createObjectURL(new Blob([parts[0], "\n", parts[1]], { type: "application/javascript" }));
+      const w = new Worker(url);
+      w.onmessage = (ev) => {
+        const m = ev.data || {};
+        const key = m.type === "loaded" ? "load" : m.id;
+        const p = pending[key];
+        if (!p) return;
+        delete pending[key];
+        if (m.ok === false) p.reject(new Error(m.error)); else p.resolve(m);
+      };
+      w.onerror = (ev) => {
+        Object.keys(pending).forEach((k) => { pending[k].reject(new Error("worker error: " + (ev.message || "?"))); delete pending[k]; });
+      };
+      return w;
+    }
+    function call(key, msg, transfer, timeoutMs) {
+      return withTimeout(new Promise((resolve, reject) => {
+        pending[key] = { resolve, reject };
+        worker.postMessage(msg, transfer || []);
+      }), timeoutMs || 60000);
+    }
+    function load() {
+      if (ready) return ready;
+      status = "loading Chicago road graph…";
+      const t0 = Date.now();
+      ready = (async () => {
+        const res = await fetch(CFG.graphUrl);
+        if (!res.ok) throw new Error("road graph " + CFG.graphUrl + ": HTTP " + res.status);
+        const buf = await res.arrayBuffer();
+        let stats = null;
+        try {
+          if (typeof Worker === "undefined" || typeof Blob === "undefined") throw new Error("no Worker support");
+          worker = await startWorker();
+          const copy = buf.slice(0);
+          stats = (await call("load", { type: "load", buffer: copy }, [copy], 60000)).stats;
+        } catch (e) {
+          console.warn("Web Worker routing unavailable, routing on the main thread: " + e.message);
+          if (worker) worker.terminate();
+          worker = null;
+          if (!window.fflate) await scriptTag("vendor/fflate.min.js");
+          if (!window.GPSRouter) await scriptTag("router-worker.js");
+          stats = window.GPSRouter.load(buf);
+        }
+        status = "built-in, Chicago graph (" + stats.vertices + " junctions, " + stats.edges + " road segments)";
+        console.log("GPSMAPS graph loaded: " + stats.vertices + " vertices, " + stats.edges + " edges, " +
+          (buf.byteLength / 1048576).toFixed(1) + " MB in " + (Date.now() - t0) + " ms" + (worker ? " (worker)" : " (main thread)"));
+        updateDrawerStatus();
+        return stats;
+      })();
+      ready.catch((e) => { status = "failed: " + e.message; ready = null; updateDrawerStatus(); });
+      return ready;
+    }
+    async function route(from, to, mode) {
+      await load();
+      if (worker) {
+        const id = ++seq;
+        return (await call(id, { type: "route", id, from, to, mode }, null, 60000)).path;
+      }
+      return window.GPSRouter.route(from, to, mode);
+    }
+    return { load, route, status: () => status };
+  })();
+
   // ---------- directions ----------
+  const MODE_LABEL = { quiet: "Quiet & straight", fastest: "Fastest", bike: "Bike" };
+  const MODE_SUB = { quiet: "Quiet streets, fewer turns", fastest: "Fastest route by car", bike: "Bike-friendly streets and trails" };
+  let routeMode = localStorage.getItem("gpsmaps.mode") || "quiet";
+  if (!MODE_LABEL[routeMode]) routeMode = "quiet";
+  let routeSeq = 0;
+
+  function setMode(m, recompute) {
+    if (!MODE_LABEL[m]) return;
+    routeMode = m;
+    localStorage.setItem("gpsmaps.mode", m);
+    Array.prototype.forEach.call(document.querySelectorAll("#modes .mode"), (b) => {
+      const on = b.getAttribute("data-mode") === m;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-checked", on ? "true" : "false");
+    });
+    if (recompute && !$("dirPanel").classList.contains("hidden") && routeTo) computeRoute();
+  }
+
   const myLocationItem = () => [{ name: "Your location", sub: myLoc ? "GPS ±" + Math.round(myLoc.acc || 0) + " m" : "Waiting for GPS…", mine: true }];
 
-  function openDirections(dest) {
+  function openDirections(dest, from) {
     $("topbar").classList.add("hidden");
     $("searchResults").classList.add("hidden");
     $("dirPanel").classList.remove("hidden");
     routeTo = dest || selected || null;
-    routeFrom = null;
-    $("fromInput").value = "";
+    routeFrom = from || null;
+    $("fromInput").value = routeFrom ? routeFrom.name : "";
     $("fromInput").placeholder = "Your location";
     $("toInput").value = routeTo ? routeTo.name : "";
+    if (!CFG.routerUrl) Router.load().catch(() => {});
     if (routeTo) computeRoute(); else { closeSheet(); $("toInput").focus(); }
   }
   function closeDirections() {
+    routeSeq++;
     $("dirPanel").classList.add("hidden");
     $("dirResults").classList.add("hidden");
     $("topbar").classList.remove("hidden");
     if (map.getSource("route")) map.getSource("route").setData(emptyFC());
+    if (map.getSource("route-ends")) map.getSource("route-ends").setData(emptyFC());
     closeSheet();
   }
 
@@ -411,44 +665,81 @@
     return [p.lon, p.lat];
   }
 
+  async function graphhopperRoute(a, b) {
+    const body = { points: [a, b], profile: CFG.profile || "quiet", points_encoded: false, instructions: true, locale: "en", calc_points: true };
+    const r = await fetch(routerBase() + "route", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const j = await r.json();
+    if (!r.ok || !j.paths || !j.paths.length) throw new Error(j.message || ("HTTP " + r.status));
+    return j.paths[0];
+  }
+
   async function computeRoute() {
     const a = pointOf(routeFrom);
     const b = pointOf(routeTo);
     if (!b) return;
-    if (!a) { toast("Waiting for your GPS location… or choose a start point"); return; }
-    openSheet('<div class="sub">Finding a quiet route…</div>');
-    const body = { points: [a, b], profile: CFG.profile || "quiet", points_encoded: false, instructions: true, locale: "en", calc_points: true };
+    if (!a) { toast("Waiting for your location… or choose a start point"); return; }
+    const my = ++routeSeq;
+    openSheet('<div class="sub">Finding a route (' + esc(MODE_LABEL[routeMode]) + ')…</div>');
     try {
-      const r = await fetch(routerBase() + "route", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      const j = await r.json();
-      if (!r.ok || !j.paths || !j.paths.length) throw new Error(j.message || ("HTTP " + r.status));
-      showRoute(j.paths[0]);
+      const path = CFG.routerUrl ? await graphhopperRoute(a, b) : await Router.route(a, b, routeMode);
+      if (my !== routeSeq) return;
+      showRoute(path, a, b);
+      console.log("GPSMAPS route ok mode=" + routeMode + " distance=" + Math.round(path.distance) + "m time=" +
+        Math.round(path.time / 1000) + "s steps=" + (path.instructions || []).length);
     } catch (e) {
-      openSheet('<h2>No route</h2><div class="sub">' + esc(e.message) + "<br>Router: " + esc(routerBase()) + "</div>");
+      if (my !== routeSeq) return;
+      console.warn("GPSMAPS route failed: " + e.message);
+      openSheet('<h2>No route</h2><div class="sub">' + esc(e.message) + (CFG.routerUrl ? "<br>Router: " + esc(routerBase()) : "") + "</div>");
     }
   }
 
-  function showRoute(path) {
+  const SIGN_ICON = { "-3": "↲", "-2": "↰", "-1": "↖", "0": "↑", "1": "↗", "2": "↱", "3": "↳", "4": "◉", "6": "↻", "8": "↶" };
+
+  function showRoute(path, a, b) {
     const line = { type: "Feature", geometry: path.points, properties: {} };
     map.getSource("route").setData(line);
-    const bb = path.bbox; // [minLon, minLat, maxLon, maxLat]
-    if (bb) map.fitBounds([[bb[0], bb[1]], [bb[2], bb[3]]], { padding: { top: 160, bottom: 260, left: 40, right: 80 }, duration: 600 });
+    map.getSource("route-ends").setData({ type: "Feature", geometry: { type: "Point", coordinates: path.points.coordinates[0] || a }, properties: {} });
+    if (routeTo && !routeTo.mine) setPlaceMarker(b[0], b[1]);
     setFollow(false);
     const steps = (path.instructions || []).map((i) =>
-      "<li><span>" + esc(i.text) + '</span><span class="d">' + (i.distance > 0 ? fmtDist(i.distance) : "") + "</span></li>").join("");
+      '<li><span class="ic">' + (SIGN_ICON[String(i.sign)] || "↑") + '</span><span class="t">' + esc(i.text) + '</span><span class="d">' + (i.distance > 0 ? fmtDist(i.distance) : "") + "</span></li>").join("");
+    const label = CFG.routerUrl ? "GraphHopper (" + esc(CFG.profile) + ")" : esc(MODE_SUB[routeMode]);
     openSheet(
       '<div><span class="route-time">' + fmtTime(path.time) + '</span><span class="route-dist">(' + fmtDist(path.distance) + ")</span></div>" +
-      '<div class="sub">Quiet roads, fewer turns &middot; to ' + esc(routeTo.name) + "</div>" +
-      '<div class="actions"><button class="btn primary" id="startNav">Start</button><button class="btn" id="showSteps">Steps</button></div>' +
-      '<ul class="steps hidden" id="stepList">' + steps + "</ul>"
+      '<div class="sub">' + label + " &middot; to " + esc(routeTo.name) + "</div>" +
+      '<div class="actions"><button class="btn primary" id="startNav">Start</button><button class="btn" id="showSteps">Hide steps</button></div>' +
+      '<ul class="steps" id="stepList">' + steps + "</ul>"
     );
-    $("showSteps").onclick = () => { $("stepList").classList.toggle("hidden"); };
+    const bb = path.bbox; // [minLon, minLat, maxLon, maxLat]
+    if (bb) {
+      const top = $("dirPanel").offsetHeight + 30;
+      const bottom = Math.min($("sheet").offsetHeight, window.innerHeight * 0.5) + 24;
+      const pad = window.innerHeight - top - bottom > 120 ? { top, bottom, left: 30, right: 80 } : { top: 40, bottom: 40, left: 30, right: 80 };
+      map.fitBounds([[bb[0], bb[1]], [bb[2], bb[3]]], { padding: pad, duration: 600, maxZoom: 17 });
+    }
+    $("showSteps").onclick = () => {
+      const hidden = $("stepList").classList.toggle("hidden");
+      $("showSteps").textContent = hidden ? "Steps" : "Hide steps";
+    };
     $("startNav").onclick = () => {
       if (!myLoc) { toast("Waiting for GPS…"); return; }
       setFollow(true);
       map.easeTo({ center: [myLoc.lon, myLoc.lat], zoom: 17, pitch: 45, duration: 800 });
       closeSheet();
     };
+  }
+
+  // #route=lat,lon;lat,lon[;mode] opens directions between two points (shareable link,
+  // also used by the Android smoke test).
+  function applyHashRoute() {
+    const m = /[#&]route=([^&]+)/.exec(location.hash);
+    if (!m) return;
+    const parts = decodeURIComponent(m[1]).split(";");
+    const pa = parts[0].split(",").map(Number), pb = (parts[1] || "").split(",").map(Number);
+    if (pa.length !== 2 || pb.length !== 2 || pa.concat(pb).some(isNaN)) return;
+    if (parts[2]) setMode(parts[2], false);
+    const fmt = (p) => p[0].toFixed(5) + ", " + p[1].toFixed(5);
+    openDirections({ name: fmt(pb), lat: pb[0], lon: pb[1] }, { name: fmt(pa), lat: pa[0], lon: pa[1] });
   }
 
   // ---------- offline ----------
@@ -530,7 +821,8 @@
   function closeDrawer() { $("drawer").classList.remove("open"); $("drawerScrim").classList.add("hidden"); }
   function updateDrawerStatus() {
     const loc = myLoc ? myLoc.lat.toFixed(5) + ", " + myLoc.lon.toFixed(5) + " ±" + Math.round(myLoc.acc || 0) + " m (" + myLoc.source + ")" : "no fix yet";
-    $("drawerStatus").innerHTML = "Map: " + esc(mapMode) + "<br>Router: " + esc(routerBase()) + "<br>Location: " + esc(loc);
+    const router = CFG.routerUrl ? "GraphHopper " + routerBase() : Router.status();
+    $("drawerStatus").innerHTML = "Map: " + esc(mapMode) + "<br>Routing: " + esc(router) + "<br>Location: " + esc(loc);
   }
 
   function openSettings() {
@@ -575,6 +867,10 @@
       computeRoute();
     };
     $("dirBtn").onclick = () => openDirections(selected);
+    Array.prototype.forEach.call(document.querySelectorAll("#modes .mode"), (b) => {
+      b.onclick = () => setMode(b.getAttribute("data-mode"), true);
+    });
+    setMode(routeMode, false);
     $("locateBtn").onclick = () => {
       if (!myLoc) { toast(Native ? "Waiting for GPS fix… (outdoors, can take 30 s – 2 min)" : "Waiting for location…"); return; }
       setFollow(true);
@@ -587,7 +883,7 @@
     $("miSettings").onclick = openSettings;
     $("miAbout").onclick = () => {
       closeDrawer();
-      toast("Map data © OpenStreetMap contributors. Tiles: OpenFreeMap / Protomaps. Routing: GraphHopper. Search: Photon/Nominatim. No Google services.", 7000);
+      toast("Map data © OpenStreetMap contributors. Tiles: OpenFreeMap / Protomaps. Routing: built-in (OSM road graph) or GraphHopper. Search: Photon/Nominatim. No Google services.", 7000);
     };
     $("setCancel").onclick = () => $("settingsDlg").classList.add("hidden");
     $("setSave").onclick = saveSettings;
@@ -604,5 +900,8 @@
   wire();
   registerSW();
   init().then(startBrowserGeolocation).catch((e) => { console.error(e); toast("Map failed to start: " + e.message, 8000); });
+  // Warm up the router in the background so the first route is instant.
+  if (!CFG.routerUrl) setTimeout(() => Router.load().catch((e) => console.warn("router: " + e.message)), 1500);
+  window.addEventListener("hashchange", () => { if (document.body.classList.contains("map-ready")) applyHashRoute(); });
   if (Native && Native.onWebReady) Native.onWebReady();
 })();

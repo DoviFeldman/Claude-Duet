@@ -1,14 +1,58 @@
-# GPS Maps: self-hosted, Google-free maps and GPS
+# GPS Maps: Google-free maps and GPS
 
-A Google-Maps-style map app that runs on your own server and on your phone, with no
-Google services involved:
+A Google-Maps-style map app for the browser and your phone, with no Google services involved.
+The default build covers **Chicago** and needs **no server at all**: it is a static site on
+GitHub Pages, and routing runs in the browser on a road graph built by GitHub Actions.
 
 | Part | What it is |
 |---|---|
-| `web/` | PWA built on MapLibre GL JS with OpenStreetMap vector tiles (OpenFreeMap online, or your own PMTiles extract). It has a search box (Photon/Nominatim), a blue location dot, A→B routing and "download area for offline". |
+| `web/` | PWA built on MapLibre GL JS with OpenStreetMap vector tiles (OpenFreeMap online, or your own PMTiles extract). It has a search box (Photon, Nominatim fallback, biased to Chicago), a blue location dot with accuracy circle, A→B routing with a turn list ("Quiet & straight", "Fastest", "Bike") and "download area for offline". |
+| `graph/` | `build_graph.py` turns an OSM extract into a compact road graph (`web/data/chicago-graph.gmg`, built in CI). `web/router-worker.js` loads it and runs A* in a Web Worker. |
 | `router/` | Docker Compose stack: **GraphHopper** with a *quiet roads + few turns* car profile, and **nginx**, which serves the web app, the `/api` router and the `/tiles` map file. Setup is one command. |
 | `android/` | Native Kotlin app (minSdk 26, targetSdk 34). It uses **GPS_PROVIDER only**: no Play Services, no FusedLocation, no AndroidX, no dependencies. It shows the bundled web app in a WebView and feeds it native GPS fixes. It also has offline PMTiles maps, a Settings screen and a home-screen widget (lat/lon, accuracy, satellites). |
-| `.github/workflows/android.yml` | Builds the APK, publishes it to GitHub Releases and runs an emulator smoke test on API 28. |
+| `../.github/workflows/gps-maps*.yml` | `gps-maps-graph.yml` builds the road graph, `gps-maps-pages.yml` deploys the web app to GitHub Pages and tests it in headless Chromium, `gps-maps.yml` builds the APK, runs an emulator smoke test on API 28 and attaches the APK to the `gps-maps-v0.1` release. |
+
+The self-hosted GraphHopper server below is optional now; use it for other regions.
+
+---
+
+## 0. Online version (GitHub Pages, no server)
+
+Open the Pages URL of this repo (`https://<owner>.github.io/<repo>/`), allow location, search
+for a place, tap **Directions**. Test links: `…/#route=41.9088,-87.6776;41.7943,-87.5966;quiet`
+opens a route between two `lat,lon` points (mode: `quiet`, `fastest` or `bike`).
+
+How routing works without a server:
+
+* CI downloads the BBBike Chicago extract (Geofabrik Illinois as fallback, refreshed weekly),
+  keeps the roads inside the bbox `-87.96,41.62,-87.50,42.08` (Chicago plus Evanston, Oak Park,
+  Cicero), and writes them as a ~MB gzip binary graph. Drivable roads and bike-friendly ways
+  (cycleways, paths with `bicycle=yes`) are kept; alleys, driveways and parking aisles are not.
+* The browser downloads the graph once (the service worker caches it), and an edge-based A*
+  in a Web Worker computes routes in well under a second.
+* **Quiet & straight**: travel time multiplied by the road class (motorway ×6, trunk ×4.5,
+  primary ×2.6, secondary ×1.7, tertiary ×1.1, residential/unclassified/living street ×1),
+  plus 25 s for a right turn, 40 s for a left turn at junctions, so routes stay on quiet streets
+  and make few turns. **Fastest**: plain travel time with small turn and signal costs.
+  **Bike**: 16 km/h, cycleways preferred, no motorways/trunks.
+* Oneways, roundabouts and access tags are respected. Turn restrictions (no-left-turn
+  relations) and live traffic are not modelled.
+* Old browsers (e.g. the never-updated WebView of an Android 9 emulator) get MapLibre 1.15 and a
+  built-in Google-like style instead of MapLibre 5; see `web/boot.js`.
+
+Run it locally: `cd web && python3 -m http.server 8000`. Without `web/data/chicago-graph.gmg`
+routing reports "road graph: HTTP 404"; get the file from the `chicago-graph` artifact of a
+CI run, or build it:
+
+```bash
+pip install osmium
+curl -LO https://download.bbbike.org/osm/bbbike/Chicago/Chicago.osm.pbf
+python3 graph/build_graph.py Chicago.osm.pbf web/data/chicago-graph.gmg
+node graph/test/test_router.js web/data/chicago-graph.gmg   # sanity check
+```
+
+Browser test: `cd tests && npm i playwright && BASE_URL=http://localhost:8000/ node e2e.js`
+(`STUB=1` answers tile and search requests locally for offline sandboxes).
 
 ![web app](docs/web-route.png)
 
@@ -96,14 +140,16 @@ You can point it at your own Photon or Nominatim in Settings.
 
 ## 2. Phone (Samsung Galaxy S10, Android 9)
 
-1. On the phone, open **GitHub → this repo → Releases → latest** and download
+1. On the phone, open **GitHub → this repo → Releases → GPS Maps v0.1** (tag `gps-maps-v0.1`) and download
    `gps-maps-debug.apk`. Open it and allow "Install unknown apps" for your browser.
-2. Launch **GPS Maps** and allow location ("While using the app").
-3. Go to Menu (☰) → **Settings** → **Server URL**, enter `http://YOUR-VPS-IP` (or
-   `https://maps.example.com`), tap **Test server**, then **Save**.
+2. Launch **GPS Maps** and allow location ("While using the app"). Map tiles (OpenFreeMap)
+   and search need a data connection; **routing in Chicago works offline** on the road graph
+   bundled in the APK.
+3. Optional, for other regions: Menu (☰) → **Settings** → **Server URL**, enter `http://YOUR-VPS-IP` (or
+   `https://maps.example.com`), tap **Test server**, then **Save**. Routing then uses that GraphHopper.
 4. **Offline map:** in Settings → Offline map, tap **Download**. This downloads the server's
    `region.pmtiles` into app storage. With that file installed the map works with no
-   connection at all. Routing and search still need the server.
+   connection at all.
 5. **Widget:** long-press the home screen → Widgets → GPS Maps → *GPS status*. It shows
    lat/lon, accuracy, satellites used in the fix, and the age of the fix. Tap it to open the app. Tap ⟳ for a
    fresh fix. To keep the widget live in the background, enable *Keep GPS running in the
@@ -153,24 +199,33 @@ Ways to speed it up without Google:
 
 ## 3. Building and CI
 
-* GitHub Actions ([`android.yml`](.github/workflows/android.yml)) runs on every push and PR:
+* GitHub Actions ([`gps-maps.yml`](../.github/workflows/gps-maps.yml)) runs on pushes and PRs that touch `gps-maps/`:
+  * Builds the Chicago road graph ([`gps-maps-graph.yml`](../.github/workflows/gps-maps-graph.yml)) and puts it in `web/data/`.
   * `./gradlew assembleDebug` with JDK 17 and AGP 8.5.2 / Gradle 8.9 (wrapper included).
-    The APK is uploaded as an artifact.
-  * On the default branch, it publishes a GitHub Release `build-N` with `gps-maps-debug.apk`.
+    The web app in `web/` (single source) and the graph are packed into the APK assets,
+    so routing works offline in the app. The APK is uploaded as an artifact.
   * A smoke test runs on an **API 28 AOSP emulator** (KVM enabled, `reactivecircus/android-emulator-runner`):
     1. Installs the APK and launches `MainActivity`.
-    2. Injects a fix with `adb emu geo fix -122.25 37.5`.
-    3. Asserts that the UI shows `37.50000, -122.25000`.
-    4. Uploads screenshot, UI dump and logcat as the `smoke-test-results` artifact.
+    2. Injects a fix in Chicago with `adb emu geo fix -87.625 41.875`.
+    3. Asserts the native chip shows `41.87500, -87.62500`, and that the web app loaded the map,
+       received the fix (blue dot) and loaded the road graph.
+    4. Opens a route with `am start --es route "lat,lon;lat,lon;quiet"` and asserts it was found.
+    5. Uploads screenshots, UI dump and logcat as the `smoke-test-results` artifact.
+  * When the smoke test passes, the APK is attached to the `gps-maps-v0.1` GitHub Release.
+* [`gps-maps-pages.yml`](../.github/workflows/gps-maps-pages.yml) deploys `web/` + graph to GitHub
+  Pages and runs `tests/e2e.js` (headless Chromium, mobile viewport) against a local copy and
+  against the live URL.
 * Local build: install the Android SDK (or Android Studio) and run `cd android && ./gradlew assembleDebug`.
   The web app in `web/` is packed into the APK assets automatically.
-* Web app without the server: run `cd web && python3 -m http.server 8000` and open
-  `http://localhost:8000`. Map, search and location work; routing needs a GraphHopper URL in Settings.
+* Web app without the server: see section 0.
 
 ## Layout
 
 ```
-web/                 PWA (no build step). vendor/ = MapLibre GL, pmtiles, protomaps basemaps
+web/                 PWA (no build step). vendor/ = MapLibre GL 5 (+1.15 in legacy/), pmtiles, protomaps basemaps, fflate
+  router-worker.js   in-browser router (A* on data/chicago-graph.gmg, built by CI)
+graph/               build_graph.py (OSM -> graph), test/ (router test, synthetic grid)
+tests/e2e.js         Playwright browser test
   assets/            bundled glyphs (Noto Sans, Latin/Greek/Cyrillic) + sprites for PMTiles style
 router/
   setup.sh           one-command install
@@ -185,4 +240,5 @@ docs/                screenshots
 
 * Map data © OpenStreetMap contributors (ODbL).
 * Tiles from OpenFreeMap and Protomaps.
-* Built with MapLibre GL JS (BSD-3), GraphHopper (Apache-2.0) and Photon (komoot).
+* Built with MapLibre GL JS (BSD-3), fflate (MIT), GraphHopper (Apache-2.0) and Photon (komoot).
+* OSM extracts from BBBike / Geofabrik.

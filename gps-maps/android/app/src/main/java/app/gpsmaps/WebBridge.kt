@@ -2,6 +2,7 @@ package app.gpsmaps
 
 import android.app.Activity
 import android.content.Intent
+import android.os.Build
 import android.util.Base64
 import android.util.Log
 import android.webkit.JavascriptInterface
@@ -34,8 +35,16 @@ class WebBridge(private val activity: Activity, private val onReady: () -> Unit)
         o.put("mapSource", prefs.mapSource)
         o.put("units", prefs.units)
         o.put("native", true)
+        // Emulator GPU emulation + old WebView: WebGL renders but is not composited on
+        // screen; the web app then mirrors the map into a 2D canvas (see app.js).
+        o.put("canvasMirror", isEmulator())
         return o.toString()
     }
+
+    private fun isEmulator(): Boolean =
+        Build.FINGERPRINT.startsWith("generic") || Build.FINGERPRINT.contains("emulator") ||
+            Build.MODEL.contains("Android SDK built for") || Build.PRODUCT.startsWith("sdk") ||
+            Build.HARDWARE == "ranchu" || Build.HARDWARE == "goldfish"
 
     @JavascriptInterface
     fun hasOfflineMap(): Boolean = OfflineMaps.file(activity).let { it.isFile && it.length() > 0 }
