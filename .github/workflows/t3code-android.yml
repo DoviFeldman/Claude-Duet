@@ -20,6 +20,10 @@ on:
         description: "Publish a GitHub Release with this tag after the emulator test passes (empty = no release)"
         required: false
         default: ""
+      apk_from_run:
+        description: "Skip the ~40 min build and test the APK artifact of this earlier run id"
+        required: false
+        default: ""
       test_wrapper:
         description: "Also run the WebView fallback (webview-wrapper) emulator smoke test"
         type: boolean
@@ -59,10 +63,14 @@ jobs:
         run: |
           curl -fsSL -A "Mozilla/5.0 (X11; Linux x86_64)" \
             "https://play.google.com/store/apps/details?id=com.t3tools.t3code&hl=en_US&gl=US" -o play.html || true
-          grep -oE '"[0-9]+(\.[0-9]+)? and up"|Requires Android[^"<]{0,40}|"Varies with device"' play.html | sort -u | tee official/play-requirements.txt || true
+          ls -la play.html || true
+          grep -oE '.{80}(and up|Requires Android|Android [0-9.]+ and up).{40}' play.html | head -10 | tee official/play-requirements.txt || true
       - name: Inspect APK manifest
         run: |
           AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          for f in official/*.apk; do
+            echo "== $f"; "$AAPT" dump xmltree --file AndroidManifest.xml "$f" | grep -iE "minSdkVersion|targetSdkVersion|uses-feature|required" | head -20
+          done | tee -a official/manifest-sdk.txt
           if [ -f official/official-upstream.apk ]; then
             "$AAPT" dump badging official/official-upstream.apk > official/badging.txt || true
             grep -vE "^(application-label-|application-icon-|locales|densities)" official/badging.txt | head -60 | tee -a "$GITHUB_STEP_SUMMARY"
@@ -76,6 +84,7 @@ jobs:
 
   build:
     name: Build patched official app (APK)
+    if: github.event_name != 'workflow_dispatch' || inputs.apk_from_run == ''
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
@@ -163,7 +172,7 @@ jobs:
   emulator-test:
     name: Launch on Android 9 (API 28) emulator
     needs: [build, probe-official]
-    if: always() && needs.build.result == 'success'
+    if: always() && (needs.build.result == 'success' || (needs.build.result == 'skipped' && inputs.apk_from_run != ''))
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -173,6 +182,28 @@ jobs:
         with:
           name: t3code-android9-apk
           path: apk
+          run-id: ${{ inputs.apk_from_run || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      # The T3 Code server release matching the pinned app commit (apps/server 0.1.16). No provider
+      # API key is needed to serve and pair; the app pairs with it through the normal form.
+      - name: Start T3 Code server
+        continue-on-error: true
+        run: |
+          mkdir -p "$RUNNER_TEMP/t3home"
+          nohup npx -y t3@0.1.16 serve --host 127.0.0.1 --port 3773 --no-browser \
+            --base-dir "$RUNNER_TEMP/t3home" > "$RUNNER_TEMP/t3.log" 2>&1 &
+          for _ in $(seq 1 90); do
+            if curl -fsS -o /dev/null http://127.0.0.1:3773/ && grep -aq 'token=' "$RUNNER_TEMP/t3.log"; then
+              echo "T3 Code server is up"; exit 0
+            fi
+            sleep 2
+          done
+          echo "T3 Code server did not start"; cat "$RUNNER_TEMP/t3.log"; exit 1
 
       - uses: actions/download-artifact@v4
         continue-on-error: true
@@ -191,6 +222,7 @@ jobs:
         env:
           PATCHED_APK: apk/t3code-android9.apk
           OFFICIAL_APK: official/official-upstream.apk
+          T3_LOG: ${{ runner.temp }}/t3.log
           ARTIFACT_DIR: emulator-artifacts
         with:
           api-level: 28
@@ -206,7 +238,7 @@ jobs:
       - name: Screenshots as base64 (log)
         if: always()
         run: |
-          for f in emulator-artifacts/*/screen-*.png; do
+          for f in emulator-artifacts/patched-android9/screen-30s.png emulator-artifacts/patched-android9/screen-90s.png emulator-artifacts/pairing/screen-*.png; do
             [ -f "$f" ] || continue
             echo "=====BEGIN $f"; base64 -w0 "$f"; echo; echo "=====END $f"
           done

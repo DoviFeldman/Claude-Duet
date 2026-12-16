@@ -13,3 +13,11 @@ if [[ -n "${OFFICIAL_APK:-}" && -s "${OFFICIAL_APK}" ]]; then
   adb uninstall com.t3tools.t3code >/dev/null 2>&1 || true
 fi
 bash "$here/emulator-test.sh" "$PATCHED_APK" patched-android9 strict
+rc=$?
+[[ $rc -eq 0 ]] || exit $rc
+if [[ -n "${T3_LOG:-}" && -s "${T3_LOG}" ]]; then
+  if ! bash "$here/pair-test.sh" com.t3tools.t3code.android9 "$T3_LOG"; then
+    [[ "${PAIRING_STRICT:-0}" == 1 ]] && exit 1
+    echo "pairing test failed (non-fatal: PAIRING_STRICT != 1)"
+  fi
+fi
