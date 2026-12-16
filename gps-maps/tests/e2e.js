@@ -111,7 +111,15 @@ function waitLog(re, ms, from) {
     console.log("   settle " + (name || "") + ": " + r + " after " + (Date.now() - t0) + " ms");
     await page.waitForTimeout(ms || 500);
   }
-  async function shot(name) { await settle(STUB ? 200 : 1500, name); await page.screenshot({ path: path.join(OUT, name) }); }
+  // Page screenshot, plus the map canvas read back from WebGL: headless Chromium on CI
+  // runners sometimes fails to composite fresh WebGL frames into page screenshots even
+  // though the canvas holds the correct image.
+  async function shot(name) {
+    await settle(STUB ? 200 : 1500, name);
+    await page.screenshot({ path: path.join(OUT, name) });
+    const png = await page.evaluate(() => { try { return window.__map.getCanvas().toDataURL("image/png"); } catch (e) { return null; } }).catch(() => null);
+    if (png) fs.writeFileSync(path.join(OUT, name.replace(/\.png$/, "-canvas.png")), Buffer.from(png.split(",")[1], "base64"));
+  }
 
   let failed = false;
   try {
@@ -158,9 +166,8 @@ function waitLog(re, ms, from) {
       const dpr = c.width / c.clientWidth;
       const px = Array.from(ctx.getImageData(Math.round(x * dpr), Math.round(y * dpr), 1, 1).data);
       return { top: el && (el.tagName + "." + el.className), px, size: c.width + "x" + c.height,
-        css: c.clientWidth + "x" + c.clientHeight, rect: c.getBoundingClientRect().toJSON(), png: t.toDataURL("image/png") };
+        css: c.clientWidth + "x" + c.clientHeight, rect: c.getBoundingClientRect().toJSON() };
     }).catch((e) => ({ error: e.message }));
-    if (diag.png) fs.writeFileSync(path.join(OUT, "03b-gl-canvas.png"), Buffer.from(diag.png.split(",")[1], "base64"));
     delete diag.png;
     console.log("   canvas diag: " + JSON.stringify(diag));
 
