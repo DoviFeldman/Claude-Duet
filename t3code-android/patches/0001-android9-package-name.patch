@@ -1,0 +1,18 @@
+diff --git a/apps/mobile/app.config.ts b/apps/mobile/app.config.ts
+index 23ff317..529282c 100644
+--- a/apps/mobile/app.config.ts
++++ b/apps/mobile/app.config.ts
+@@ -89,10 +89,11 @@ const VARIANT_CONFIG = {
+     assets: PREVIEW_ASSETS,
+   },
+   production: {
+-    appName: "T3 Code",
++    // Android 9 community build: own package so it never clashes with the Play Store app's signature.
++    appName: "T3 Code (A9)",
+     scheme: "t3code",
+     iosBundleIdentifier: "com.t3tools.t3code",
+-    androidPackage: "com.t3tools.t3code",
++    androidPackage: "com.t3tools.t3code.android9",
+     relyingParty: "clerk.t3.codes",
+     assets: RELEASE_ASSETS,
+   },
