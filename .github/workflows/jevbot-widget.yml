@@ -138,7 +138,8 @@ jobs:
   release:
     name: GitHub Release
     needs: [build, smoke]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/jevbot-widget-v')
+    # On a jevbot-widget-v* tag: pushed, or made with `gh release create` (then re-run with workflow_dispatch if needed).
+    if: startsWith(github.ref, 'refs/tags/jevbot-widget-v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
