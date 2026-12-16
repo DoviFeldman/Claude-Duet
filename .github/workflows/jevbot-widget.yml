@@ -88,7 +88,7 @@ jobs:
     name: Emulator smoke test (API 28)
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
@@ -116,7 +116,8 @@ jobs:
           arch: x86_64
           profile: pixel_2
           force-avd-creation: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          # -no-snapshot: saving a snapshot at shutdown sometimes hangs the job after the test has finished.
+          emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           working-directory: jevbot-widget
           # Each line of `script` runs as its own shell command, so the whole test lives in one script.

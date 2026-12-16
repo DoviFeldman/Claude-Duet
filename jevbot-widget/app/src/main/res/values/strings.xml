@@ -20,10 +20,10 @@
     <string name="settings">Settings</string>
     <string name="settings_url">Bot URL</string>
     <string name="settings_url_hint">https://jevbot.example.com/chat</string>
-    <string name="settings_token">Bearer token (optional, for a proxy that checks one)</string>
-    <string name="settings_cf_id">Cloudflare Access Client ID (optional)</string>
-    <string name="settings_cf_secret">Cloudflare Access Client Secret (optional)</string>
-    <string name="settings_cf_hint">For a Cloudflare Tunnel protected by Access: the two values of a service token. Leave empty otherwise.</string>
+    <string name="settings_token">Bearer token (optional)</string>
+    <string name="settings_cf_id">Client ID</string>
+    <string name="settings_cf_secret">Client secret</string>
+    <string name="settings_cf_hint">Optional. The service token of the Access app in front of your Cloudflare Tunnel.</string>
     <string name="settings_chat">Chat id</string>
     <string name="settings_chat_hint">widget</string>
     <string name="settings_save">Save</string>
@@ -37,7 +37,7 @@
     <string name="settings_mic">Allow microphone for the mic button</string>
     <string name="settings_mic_ok">Microphone allowed.</string>
     <string name="settings_mic_denied">Microphone not allowed: the widget\'s mic button won\'t work, typing still does.</string>
-    <string name="settings_help">JevBot answers POST /chat on 127.0.0.1:3999. Make it reachable with a Cloudflare Tunnel (or another tunnel / HTTPS proxy) and enter that URL here. Then long-press your home screen → Widgets → JevBot.</string>
+    <string name="settings_help">Point the widget at your JevBot server (its /chat endpoint, through a Cloudflare Tunnel or another HTTPS tunnel). Then long-press the home screen → Widgets → JevBot.</string>
     <string name="saved">Saved.</string>
     <string name="testing">Testing…</string>
     <string name="test_ok">Connected. JevBot said:\n%1$s</string>

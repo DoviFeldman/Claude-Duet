@@ -265,7 +265,8 @@ check_no_crash
 
 # ---- 6. Settings screen: Cloudflare fields + Test connection through the mock ----
 adb shell "am start -W -n $PKG/.SettingsActivity" >/dev/null
-wait_for_text "Cloudflare Access Client ID" 20 ui-settings.xml || fail "Cloudflare fields missing in settings"
+wait_for_text "Cloudflare Access" 20 ui-settings.xml || fail "Cloudflare section missing in settings"
+grep -qF "Client secret" "$OUT/ui-settings.xml" || fail "Cloudflare client secret field missing"
 grep -qF "$CF_ID" "$OUT/ui-settings.xml" || fail "saved Cloudflare client id not shown"
 shot 10-settings.png
 adb shell input swipe 540 1500 540 300 300   # the buttons are further down
@@ -311,7 +312,7 @@ shot 15-type-bar-dark.png
 adb shell input keyevent 4 || true
 adb shell input keyevent 4 || true
 adb shell "am start -W --activity-clear-task -n $PKG/.SettingsActivity" >/dev/null
-wait_for_text "Cloudflare Access Client ID" 20 ui-dark-settings.xml || fail "settings not shown in dark mode"
+wait_for_text "Cloudflare Access" 20 ui-dark-settings.xml || fail "settings not shown in dark mode"
 shot 16-settings-dark.png
 adb shell cmd uimode night no || true
 check_no_crash
