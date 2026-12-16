@@ -23,11 +23,12 @@ import android.widget.TextView
  * components; on Android 9 the adb shell may not (`pm enable` is refused), so the test goes through here.
  */
 class WidgetHostTestActivity : Activity() {
-    private lateinit var host: AppWidgetHost
+    // One host for the whole process, always listening. (Per-activity start/stopListening loses updates when the
+    // test relaunches the activity: the old instance's onStop runs after the new one's onStart.)
+    private val host: AppWidgetHost get() = sharedHost(applicationContext)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        host = AppWidgetHost(applicationContext, HOST_ID)
         if (intent.hasExtra(EXTRA_FAKE_RECOGNIZER)) {
             val on = intent.getBooleanExtra(EXTRA_FAKE_RECOGNIZER, false)
             packageManager.setComponentEnabledSetting(
@@ -67,20 +68,17 @@ class WidgetHostTestActivity : Activity() {
         status.text = "WIDGET_BOUND id=$id provider=${info.provider.flattenToShortString()}"
     }
 
-    override fun onStart() {
-        super.onStart()
-        host.startListening()
-    }
-
-    override fun onStop() {
-        host.stopListening()
-        super.onStop()
-    }
-
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     companion object {
         private const val HOST_ID = 4242
+        private var shared: AppWidgetHost? = null
+
+        private fun sharedHost(context: android.content.Context): AppWidgetHost =
+            shared ?: AppWidgetHost(context, HOST_ID).also {
+                it.startListening()
+                shared = it
+            }
         const val EXTRA_FAKE_RECOGNIZER = "com.jevbot.widget.extra.FAKE_RECOGNIZER"
     }
 }
