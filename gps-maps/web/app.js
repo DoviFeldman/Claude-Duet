@@ -226,7 +226,12 @@
       // Missing glyph ranges / offline tiles produce errors; don't spam the user.
       if (mapErrors++ < 5) console.warn("GPSMAPS map error: " + (e && e.error && e.error.message));
     });
-    map.once("idle", () => setTimeout(logRenderState, 3000));
+    let lastRenderLog = 0;
+    map.on("idle", () => {
+      if (Date.now() - lastRenderLog < 4000) return;
+      lastRenderLog = Date.now();
+      setTimeout(logRenderState, 500);
+    });
     map.on("dragstart", () => setFollow(false));
     map.on("moveend", () => {
       localStorage.setItem("gpsmaps.view", JSON.stringify({ center: map.getCenter().toArray(), zoom: map.getZoom() }));
@@ -236,25 +241,33 @@
     updateDrawerStatus();
   }
 
-  // Android emulator workaround: its GPU emulation draws WebGL fine but the old stock
-  // WebView never puts the WebGL canvas on screen. Copy every frame into a 2D canvas on
-  // top of it. Only enabled by the Android app on emulators (WebBridge.getConfig).
+  // Android emulator workaround: its GPU emulation draws WebGL fine, but the stock
+  // WebView 66 never puts GPU-backed canvases (WebGL or 2D) on screen. Copy finished
+  // frames into an <img> above the map (images are composited normally). Only enabled by
+  // the Android app on emulators (WebBridge.getConfig), or with ?mirror=1.
   function setupCanvasMirror() {
     const gl = map.getCanvas();
-    const mirror = document.createElement("canvas");
-    mirror.className = "map-mirror";
-    mirror.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;";
-    gl.parentNode.insertBefore(mirror, gl.nextSibling);
-    const ctx = mirror.getContext("2d");
-    let pending = false;
+    const img = document.createElement("img");
+    img.className = "map-mirror";
+    img.alt = "";
+    img.style.cssText = "position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;";
+    gl.parentNode.insertBefore(img, gl.nextSibling);
+    let busy = false, again = false, lastUrl = null, frames = 0;
     function copy() {
-      pending = false;
-      if (mirror.width !== gl.width || mirror.height !== gl.height) { mirror.width = gl.width; mirror.height = gl.height; }
-      mirror.style.width = gl.style.width || gl.clientWidth + "px";
-      mirror.style.height = gl.style.height || gl.clientHeight + "px";
-      try { ctx.drawImage(gl, 0, 0); } catch (e) { /* ignore */ }
+      if (busy) { again = true; return; }
+      busy = true;
+      gl.toBlob((blob) => {
+        if (blob) {
+          const url = URL.createObjectURL(blob);
+          img.onload = () => { if (lastUrl) URL.revokeObjectURL(lastUrl); lastUrl = url; };
+          img.src = url;
+          if (++frames === 1) console.log("GPSMAPS canvas mirror: first frame " + blob.size + " bytes");
+        }
+        setTimeout(() => { busy = false; if (again) { again = false; copy(); } }, 250);
+      }, "image/jpeg", 0.85);
     }
-    map.on("render", () => { if (!pending) { pending = true; requestAnimationFrame(copy); } });
+    map.on("render", copy);
+    map.on("idle", copy);
     console.log("GPSMAPS canvas mirror on");
   }
 

@@ -99,17 +99,19 @@ function waitLog(re, ms, from) {
   });
 
   // wait until the map has finished moving and loading tiles
-  async function settle(ms) {
-    await page.evaluate(() => new Promise((resolve) => {
+  async function settle(ms, name) {
+    const t0 = Date.now();
+    const r = await page.evaluate((limit) => new Promise((resolve) => {
       const m = window.__map;
-      if (!m) return resolve();
-      const t = setTimeout(resolve, 15000);
-      const done = () => { clearTimeout(t); setTimeout(resolve, 300); };
+      if (!m) return resolve("no map");
+      const t = setTimeout(() => resolve("timeout, tiles loaded=" + (m.areTilesLoaded ? m.areTilesLoaded() : "?")), limit);
+      const done = () => { clearTimeout(t); setTimeout(() => resolve("idle"), 300); };
       if (m.loaded() && !m.isMoving() && (!m.areTilesLoaded || m.areTilesLoaded())) done(); else m.once("idle", done);
-    })).catch(() => {});
+    }), STUB ? 10000 : 45000).catch((e) => "error " + e.message);
+    console.log("   settle " + (name || "") + ": " + r + " after " + (Date.now() - t0) + " ms");
     await page.waitForTimeout(ms || 500);
   }
-  async function shot(name) { await settle(STUB ? 200 : 1500); await page.screenshot({ path: path.join(OUT, name) }); }
+  async function shot(name) { await settle(STUB ? 200 : 1500, name); await page.screenshot({ path: path.join(OUT, name) }); }
 
   let failed = false;
   try {
