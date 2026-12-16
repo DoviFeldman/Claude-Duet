@@ -45,34 +45,47 @@ sleep 3
 adb exec-out screencap -p > "$OUT/screen-1-form.png"
 log "form: $(texts)"
 
-wait_tap "Address" 15 || fail "no Address field. Screen: $(texts)"
+# The inputs show their placeholders as text while empty; tap those (the "Address"/"Code" labels
+# are separate nodes).
+wait_tap "192.168.1.100:3773" 15 || fail "no Address field. Screen: $(texts)"
 sleep 1
 adb shell input text "10.0.2.2:3773"
-tap "Code" || fail "no Code field. Screen: $(texts)"
+sleep 1
+tap "Pairing code" || fail "no Code field. Screen: $(texts)"
 sleep 1
 adb shell input text "$TOKEN"
 sleep 1
 adb exec-out screencap -p > "$OUT/screen-2-filled.png"
-adb shell input keyevent 66 # IME "go" -> submit
+F=$(texts); log "filled: $F"
+grep -q "10.0.2.2:3773" <<<"$F" || fail "address did not reach the input. Screen: $F"
+adb shell input keyevent 66 # returnKeyType "go" -> onSubmitEditing -> connect
 log "submitted"
 
 ok=""
 for _ in $(seq 1 30); do
   sleep 3
   T=$(texts)
-  if ! grep -qE "Add environment|Or enter the address and code|No environments connected" <<<"$T"; then ok=1; break; fi
+  if ! grep -q "Or enter the address and code" <<<"$T"; then ok=1; break; fi
 done
 sleep 5
 adb exec-out screencap -p > "$OUT/screen-3-after.png"
 T=$(texts)
-log "after pairing: $T"
+log "after submit: $T"
+# Back to the Chats tab: the empty state must be gone once an environment is connected.
+tap "Chats" || true
+sleep 8
+adb exec-out screencap -p > "$OUT/screen-4-home.png"
+H=$(texts)
+log "home: $H"
 dump
-grep -iE "pair|auth|session" "$T3_LOG" | tail -20 || true
+grep -aiE "pair|auth|session|client" "$T3_LOG" | tail -20 || true
 if ! adb shell pidof "$PKG" >/dev/null; then fail "app process died during pairing"; fi
 if grep -qE "FATAL EXCEPTION|Fatal signal [0-9]+" "$OUT/logcat.txt"; then
   grep -n -A30 -E "FATAL EXCEPTION|Fatal signal" "$OUT/logcat.txt" | head -80
   fail "crash during pairing"
 fi
-[[ -n "$ok" ]] || fail "still on the pairing/empty screen after 90s. Screen: $T"
+[[ -n "$ok" ]] || fail "still on the pairing form after 90s. Screen: $T"
+grep -q "No environments connected" <<<"$H" && fail "home still says 'No environments connected'. Screen: $H"
+T="$H"
 echo "- **pairing PASS**: added the CI runner's t3 server; screen now: \`${T:0:300}\`" >> "$SUMMARY"
 log "PASS"
