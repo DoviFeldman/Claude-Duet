@@ -1,0 +1,58 @@
+package com.jevbot.widget
+
+import android.content.Context
+import android.content.SharedPreferences
+
+/**
+ * Settings and the last exchange, in plain app-private SharedPreferences (file shared_prefs/jevbot.xml).
+ * App-private storage is only readable by this app on a non-rooted phone. EncryptedSharedPreferences was
+ * skipped on purpose: it pulls in AndroidX security-crypto + Tink and is deprecated upstream.
+ * The CI smoke test pre-seeds this exact file, so keep the file name and keys stable.
+ */
+class Prefs(context: Context) {
+    private val sp: SharedPreferences =
+        context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    var botUrl: String
+        get() = sp.getString(KEY_URL, "") ?: ""
+        set(v) = sp.edit().putString(KEY_URL, v.trim()).apply()
+
+    var token: String
+        get() = sp.getString(KEY_TOKEN, "") ?: ""
+        set(v) = sp.edit().putString(KEY_TOKEN, v.trim()).apply()
+
+    var chatId: String
+        get() = (sp.getString(KEY_CHAT, "") ?: "").ifBlank { JevBotClient.DEFAULT_CHAT_ID }
+        set(v) = sp.edit().putString(KEY_CHAT, v.trim()).apply()
+
+    val lastQuestion: String get() = sp.getString(KEY_LAST_Q, "") ?: ""
+    val lastReply: String get() = sp.getString(KEY_LAST_REPLY, "") ?: ""
+    val lastAt: Long get() = sp.getLong(KEY_LAST_AT, 0L)
+    val pending: Boolean get() = sp.getBoolean(KEY_PENDING, false)
+
+    fun markPending(question: String) {
+        sp.edit().putString(KEY_LAST_Q, question).putBoolean(KEY_PENDING, true).commit()
+    }
+
+    fun saveExchange(question: String, reply: String) {
+        sp.edit()
+            .putString(KEY_LAST_Q, question)
+            .putString(KEY_LAST_REPLY, reply)
+            .putLong(KEY_LAST_AT, System.currentTimeMillis())
+            .putBoolean(KEY_PENDING, false)
+            .commit()
+    }
+
+    val isConfigured: Boolean get() = botUrl.isNotBlank()
+
+    companion object {
+        const val FILE = "jevbot"
+        const val KEY_URL = "bot_url"
+        const val KEY_TOKEN = "bot_token"
+        const val KEY_CHAT = "chat_id"
+        const val KEY_LAST_Q = "last_question"
+        const val KEY_LAST_REPLY = "last_reply"
+        const val KEY_LAST_AT = "last_at"
+        const val KEY_PENDING = "pending"
+    }
+}

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Own artwork (a terminal prompt), deliberately not T3 branding. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- chevron ">" -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF6E8BFF"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M36,40 L50,54 L36,68" />
+    <!-- underscore "_" -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFECECF1"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:pathData="M56,68 L74,68" />
+</vector>

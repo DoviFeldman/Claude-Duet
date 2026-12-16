@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Cleartext HTTP is allowed because T3 Code is commonly reached over a private
+  tailnet/VPN by IP (http://100.x.y.z:3773) and the CI smoke test uses http://10.0.2.2.
+  Prefer HTTPS (Tailscale Serve / MagicDNS certificates) whenever possible.
+  User-installed CAs are trusted so a private CA can be used for HTTPS.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

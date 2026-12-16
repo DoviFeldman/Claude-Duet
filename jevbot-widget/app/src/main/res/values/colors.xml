@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="jevbot_accent">#FF3D7BF7</color>
+    <color name="widget_bg">#E61E2230</color>
+    <color name="widget_text">#FFFFFFFF</color>
+    <color name="widget_text_dim">#B3FFFFFF</color>
+    <color name="dialog_surface">#FFFFFFFF</color>
+    <color name="ic_launcher_background">#FF3D7BF7</color>
+</resources>

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">JevBot</string>
+    <string name="widget_name">JevBot</string>
+    <string name="widget_description">Ask JevBot by typing or speaking; shows the last reply.</string>
+    <string name="widget_not_configured">Open the JevBot app to set the bot URL.</string>
+    <string name="widget_empty">Tap the keyboard or mic to ask JevBot.</string>
+    <string name="thinking">Thinking…</string>
+    <string name="ask_hint">Ask JevBot…</string>
+    <string name="ask_hint_reply">Type or tap the mic. The reply shows here and on the widget.</string>
+    <string name="speak_now">Ask JevBot</string>
+    <string name="listening">Listening…</string>
+    <string name="voice_unavailable">No speech recognition on this phone. Install or enable Google voice typing (or Samsung voice input), or just type.</string>
+    <string name="voice_error">Didn\'t catch that (error %1$d). Try again or type.</string>
+    <string name="set_up_first">Set the JevBot URL first.</string>
+    <string name="send">Send</string>
+    <string name="mic">Speak</string>
+    <string name="keyboard">Type</string>
+    <string name="settings">Settings</string>
+    <string name="settings_url">Bot URL</string>
+    <string name="settings_url_hint">https://jevbot.example.com/chat</string>
+    <string name="settings_token">Token (optional, sent as Authorization: Bearer)</string>
+    <string name="settings_chat">Chat id</string>
+    <string name="settings_chat_hint">widget</string>
+    <string name="settings_save">Save</string>
+    <string name="settings_test">Test connection</string>
+    <string name="settings_open">Open ask dialog</string>
+    <string name="settings_help">JevBot answers POST /chat on 127.0.0.1:3999. Put it behind an HTTPS reverse proxy or a tunnel (Tailscale, Cloudflare Tunnel) and enter that URL here. Then long-press your home screen → Widgets → JevBot.</string>
+    <string name="saved">Saved.</string>
+    <string name="testing">Testing…</string>
+    <string name="test_ok">Connected. JevBot said:\n%1$s</string>
+    <string name="test_failed">Failed: %1$s</string>
+</resources>

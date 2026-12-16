@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff">
+  <title>GPS Maps</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="vendor/maplibre-gl.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="map"></div>
+
+  <!-- Top search bar (Google-Maps style) -->
+  <div id="topbar" class="card searchbar">
+    <button id="menuBtn" class="icon-btn" title="Menu" aria-label="Menu">
+      <svg viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </button>
+    <input id="searchInput" type="search" placeholder="Search here" autocomplete="off" spellcheck="false">
+    <button id="clearSearch" class="icon-btn hidden" title="Clear" aria-label="Clear">
+      <svg viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+    </button>
+  </div>
+  <ul id="searchResults" class="card results hidden"></ul>
+
+  <!-- Directions panel -->
+  <div id="dirPanel" class="card dirpanel hidden">
+    <div class="dirrow">
+      <button id="dirClose" class="icon-btn" title="Back" aria-label="Back">
+        <svg viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z"/></svg>
+      </button>
+      <div class="dirinputs">
+        <div class="dirfield"><span class="dot-from"></span><input id="fromInput" placeholder="Your location" autocomplete="off"></div>
+        <div class="dirfield"><span class="dot-to"></span><input id="toInput" placeholder="Choose destination" autocomplete="off"></div>
+      </div>
+      <button id="dirSwap" class="icon-btn" title="Swap" aria-label="Swap">
+        <svg viewBox="0 0 24 24"><path d="M16 17.01V10h-2v7.01h-3L15 21l4-3.99zM9 3 5 6.99h3V14h2V6.99h3z"/></svg>
+      </button>
+    </div>
+    <div class="modechip">Quiet roads &middot; few turns</div>
+  </div>
+  <ul id="dirResults" class="card results dirresults hidden"></ul>
+
+  <!-- FABs bottom-right -->
+  <div id="fabs">
+    <button id="layersBtn" class="fab small" title="Offline &amp; layers" aria-label="Offline and layers">
+      <svg viewBox="0 0 24 24"><path d="M11.99 18.54 4.62 12.81 3 14.07l9 7 9-7-1.63-1.27zM12 16l7.36-5.73L21 9l-9-7-9 7 1.63 1.27z"/></svg>
+    </button>
+    <button id="locateBtn" class="fab" title="Your location" aria-label="Your location">
+      <svg viewBox="0 0 24 24"><path d="M12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm8.94 3A8.994 8.994 0 0 0 13 3.06V1h-2v2.06A8.994 8.994 0 0 0 3.06 11H1v2h2.06A8.994 8.994 0 0 0 11 20.94V23h2v-2.06A8.994 8.994 0 0 0 20.94 13H23v-2h-2.06zM12 19c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z"/></svg>
+    </button>
+    <button id="dirBtn" class="fab primary" title="Directions" aria-label="Directions">
+      <svg viewBox="0 0 24 24"><path d="M21.71 11.29l-9-9a.996.996 0 0 0-1.41 0l-9 9a.996.996 0 0 0 0 1.41l9 9c.39.39 1.02.39 1.41 0l9-9a.996.996 0 0 0 0-1.41zM14 14.5V12h-4v3H8v-4c0-.55.45-1 1-1h5V7.5l3.5 3.5-3.5 3.5z"/></svg>
+    </button>
+  </div>
+
+  <!-- Bottom sheet (place details / route summary) -->
+  <div id="sheet" class="sheet hidden">
+    <div class="grip"></div>
+    <div id="sheetBody"></div>
+  </div>
+
+  <!-- Side menu -->
+  <div id="drawerScrim" class="scrim hidden"></div>
+  <nav id="drawer" class="drawer">
+    <div class="drawer-title">GPS Maps</div>
+    <button class="drawer-item" id="miOffline">Download area for offline</button>
+    <button class="drawer-item" id="miSettings">Settings</button>
+    <button class="drawer-item" id="miAbout">About &amp; attribution</button>
+    <div id="drawerStatus" class="drawer-status"></div>
+  </nav>
+
+  <!-- Settings dialog (web) -->
+  <div id="settingsDlg" class="dialog hidden">
+    <div class="card dialog-card">
+      <h3>Settings</h3>
+      <label>Router URL (GraphHopper)<input id="setRouter" placeholder="/api"></label>
+      <label>Routing profile<input id="setProfile" placeholder="quiet"></label>
+      <label>Search URL<input id="setSearch" placeholder="https://photon.komoot.io/api"></label>
+      <label>Search type
+        <select id="setSearchType"><option value="photon">Photon</option><option value="nominatim">Nominatim</option></select>
+      </label>
+      <label>Map source
+        <select id="setMapSource">
+          <option value="auto">Auto (offline file &gt; server PMTiles &gt; OpenFreeMap)</option>
+          <option value="pmtiles">Self-hosted PMTiles only</option>
+          <option value="online">OpenFreeMap (online)</option>
+        </select>
+      </label>
+      <label>Server PMTiles URL<input id="setPmtiles" placeholder="tiles/region.pmtiles"></label>
+      <label>Units
+        <select id="setUnits"><option value="auto">Auto</option><option value="metric">km</option><option value="imperial">miles</option></select>
+      </label>
+      <div class="dialog-actions">
+        <button id="setCancel" class="btn">Cancel</button>
+        <button id="setSave" class="btn primary">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="config.js"></script>
+  <script src="vendor/maplibre-gl.js"></script>
+  <script src="vendor/pmtiles.js"></script>
+  <script src="vendor/basemaps.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

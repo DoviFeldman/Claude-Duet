@@ -1,0 +1,188 @@
+# GPS Maps: self-hosted, Google-free maps and GPS
+
+A Google-Maps-style map app that runs on your own server and on your phone, with no
+Google services involved:
+
+| Part | What it is |
+|---|---|
+| `web/` | PWA built on MapLibre GL JS with OpenStreetMap vector tiles (OpenFreeMap online, or your own PMTiles extract). It has a search box (Photon/Nominatim), a blue location dot, A→B routing and "download area for offline". |
+| `router/` | Docker Compose stack: **GraphHopper** with a *quiet roads + few turns* car profile, and **nginx**, which serves the web app, the `/api` router and the `/tiles` map file. Setup is one command. |
+| `android/` | Native Kotlin app (minSdk 26, targetSdk 34). It uses **GPS_PROVIDER only**: no Play Services, no FusedLocation, no AndroidX, no dependencies. It shows the bundled web app in a WebView and feeds it native GPS fixes. It also has offline PMTiles maps, a Settings screen and a home-screen widget (lat/lon, accuracy, satellites). |
+| `.github/workflows/android.yml` | Builds the APK, publishes it to GitHub Releases and runs an emulator smoke test on API 28. |
+
+![web app](docs/web-route.png)
+
+---
+
+## 1. Server (VPS): one command
+
+You need a Linux VPS (for example RackNerd) with a public IP. Run this as root:
+
+```bash
+git clone https://github.com/<you>/gps-maps.git && cd gps-maps/router
+REGION=north-america/us/vermont ./setup.sh
+```
+
+* `REGION` is any path from <https://download.geofabrik.de/>, for example
+  `north-america/us/ohio`, `europe/netherlands` or `europe/germany/bremen`.
+* The script does the following:
+  * Installs Docker if it is missing.
+  * Adds a 2 GB swapfile on low-RAM boxes.
+  * Downloads the Geofabrik extract.
+  * Builds a PMTiles map extract of the same area from the Protomaps daily build.
+  * Starts GraphHopper and nginx on port 80.
+* The **first start imports the map and builds the routing graph**. That takes a few minutes
+  for a small state and up to an hour for a big one. Follow it with
+  `docker compose logs -f graphhopper`. Later restarts take seconds.
+* Open `http://YOUR-VPS-IP/` in a browser.
+
+**HTTPS (recommended).** Browsers only allow geolocation and offline caching on HTTPS.
+Point a domain at the VPS, then run:
+
+```bash
+REGION=north-america/us/vermont DOMAIN=maps.example.com ./setup.sh
+```
+
+This adds Caddy with an automatic Let's Encrypt certificate. The Android app does **not**
+need HTTPS.
+
+Other commands:
+
+```bash
+./setup.sh --update     # fresh OSM data + map extract, rebuild graph
+./setup.sh --rebuild    # rebuild graph after editing graphhopper/custom_models/quiet.json
+./setup.sh --no-tiles   # skip the PMTiles extract (web app falls back to OpenFreeMap)
+docker compose logs -f graphhopper
+docker compose down
+```
+
+### RAM: pick a state-sized extract
+
+GraphHopper loads the road graph into RAM. The peak happens at the one-time import and
+contraction-hierarchies preparation, and turn costs add to it. These are rough figures for this car-only config:
+
+| VPS RAM | Extract (.osm.pbf) | Examples |
+|---|---|---|
+| 1 GB + 2 GB swap | up to ~80 MB | Vermont, Delaware, Rhode Island, small EU regions |
+| 2 GB | up to ~250 MB | most mid-size US states, e.g. Oregon, Colorado |
+| 4 GB | up to ~600 MB | big states, small countries |
+| 8 GB+ | 1 GB+ | California, Texas, Germany |
+
+* `setup.sh` gives GraphHopper about 60 % of RAM. You can override it with
+  `GH_JAVA_OPTS="-Xmx1500m" ./setup.sh`.
+* Serving needs less RAM than importing. On a tiny VPS you can add
+  `-Ddw.graphhopper.graph.dataaccess.default_type=MMAP` to `GH_JAVA_OPTS`.
+* Alternatively, do the import on your PC with the same compose file and copy
+  `router/data/graph-cache/` to the VPS.
+* nginx needs about 10 MB. Disk use is the extract, plus about 1–2× that for the graph,
+  plus the PMTiles file (roughly 50–300 MB per state at zoom 15).
+
+### Routing profile
+
+The `quiet` profile is in [`router/graphhopper/custom_models/quiet.json`](router/graphhopper/custom_models/quiet.json):
+
+* **Avoided roads:** motorway (×0.1), trunk (×0.15), primary (×0.3), secondary (×0.6), and roads
+  with signed limits of 70 km/h or more.
+* **Preferred roads:** residential, living_street, unclassified and tertiary.
+* **Straight routes:** turn costs are on (turn restrictions are obeyed), and every turn adds a
+  penalty of 20–45 s (left costs more than right). U-turns cost 120 s.
+
+Edit the file, then run `./setup.sh --rebuild`.
+
+Search uses the public Photon instance (`photon.komoot.io`, OSM data, no Google) by default.
+You can point it at your own Photon or Nominatim in Settings.
+
+---
+
+## 2. Phone (Samsung Galaxy S10, Android 9)
+
+1. On the phone, open **GitHub → this repo → Releases → latest** and download
+   `gps-maps-debug.apk`. Open it and allow "Install unknown apps" for your browser.
+2. Launch **GPS Maps** and allow location ("While using the app").
+3. Go to Menu (☰) → **Settings** → **Server URL**, enter `http://YOUR-VPS-IP` (or
+   `https://maps.example.com`), tap **Test server**, then **Save**.
+4. **Offline map:** in Settings → Offline map, tap **Download**. This downloads the server's
+   `region.pmtiles` into app storage. With that file installed the map works with no
+   connection at all. Routing and search still need the server.
+5. **Widget:** long-press the home screen → Widgets → GPS Maps → *GPS status*. It shows
+   lat/lon, accuracy, satellites used in the fix, and the age of the fix. Tap it to open the app. Tap ⟳ for a
+   fresh fix. To keep the widget live in the background, enable *Keep GPS running in the
+   background* in Settings. This shows a notification and uses battery.
+
+### How location works (no Google)
+
+* The app calls `LocationManager.requestLocationUpdates(GPS_PROVIDER, …)` and nothing else.
+  It does not use the network provider, the fused provider or Play Services. The WebView's
+  own geolocation is disabled, because on most phones it is backed by Google. Native fixes are pushed into the page
+  through a JS bridge.
+* The small chip at the bottom-left shows the raw native fix: `lat, lon · ±m · N sats`.
+
+### First fix can take 30 s – 2 min
+
+Without network-assisted GPS, the receiver has to download the satellite orbit data
+(ephemeris) from the satellites themselves at 50 bit/s. A **cold first fix outdoors with a
+clear sky usually takes 30 seconds to 2 minutes**, and longer indoors, in cities or in a moving car.
+After the first fix, later fixes within a few hours take seconds.
+
+Ways to speed it up without Google:
+
+1. **XTRA / LTO predicted orbits.** These are not Google. The S10's GPS driver downloads
+   predicted-orbit files from the **chip vendor**:
+   * Snapdragon models (US/China): Qualcomm XTRA from `*.izatcloud.net`.
+   * Exynos models (EU/intl): Broadcom LTO from `*.glpals.com`.
+
+   This happens below Android, in the GPS HAL, and works without Play Services as long as
+   mobile data or Wi-Fi is on. In the app, tap **Settings → Refresh GPS assistance data (XTRA
+   + time)** to force a download. This does the same as "Inject XTRA/time" in the open-source
+   [GPSTest](https://f-droid.org/packages/com.android.gpstest.osmdroid/) app. Do it once on Wi-Fi
+   before a trip; the data stays valid for several days.
+2. **SUPL (A-GPS over the cell network).** Many phones ship with `SUPL_HOST=supl.google.com`
+   in `gps.conf`. The GPS chip contacts it directly (not through Play Services), and it learns
+   your cell ID.
+   * **Without root** you cannot change it. Samsung exposes no setting for it. If you want no
+     Google contact at all, rely on XTRA and accept slower cold starts.
+   * **With root** you can edit `/vendor/etc/gps.conf` (or `/system/etc/gps.conf`). Set
+     `SUPL_HOST=supl.vodafone.com` and `SUPL_PORT=7275`, or another carrier SUPL server. You
+     can also remove the SUPL lines to disable SUPL, then reboot. Keep `XTRA_SERVER_*`
+     as is.
+3. Make sure **Settings → Connections → Location** is on. The *Improve accuracy* toggles
+   (Wi-Fi/Bluetooth scanning) are **not** needed by this app and can stay off.
+4. Get the first fix standing still with a clear view of the sky.
+
+---
+
+## 3. Building and CI
+
+* GitHub Actions ([`android.yml`](.github/workflows/android.yml)) runs on every push and PR:
+  * `./gradlew assembleDebug` with JDK 17 and AGP 8.5.2 / Gradle 8.9 (wrapper included).
+    The APK is uploaded as an artifact.
+  * On the default branch, it publishes a GitHub Release `build-N` with `gps-maps-debug.apk`.
+  * A smoke test runs on an **API 28 AOSP emulator** (KVM enabled, `reactivecircus/android-emulator-runner`):
+    1. Installs the APK and launches `MainActivity`.
+    2. Injects a fix with `adb emu geo fix -122.25 37.5`.
+    3. Asserts that the UI shows `37.50000, -122.25000`.
+    4. Uploads screenshot, UI dump and logcat as the `smoke-test-results` artifact.
+* Local build: install the Android SDK (or Android Studio) and run `cd android && ./gradlew assembleDebug`.
+  The web app in `web/` is packed into the APK assets automatically.
+* Web app without the server: run `cd web && python3 -m http.server 8000` and open
+  `http://localhost:8000`. Map, search and location work; routing needs a GraphHopper URL in Settings.
+
+## Layout
+
+```
+web/                 PWA (no build step). vendor/ = MapLibre GL, pmtiles, protomaps basemaps
+  assets/            bundled glyphs (Noto Sans, Latin/Greek/Cyrillic) + sprites for PMTiles style
+router/
+  setup.sh           one-command install
+  docker-compose.yml graphhopper + nginx (+ optional caddy for HTTPS)
+  nginx.conf         web app, /api → GraphHopper, /tiles (Range) for PMTiles
+  graphhopper/       Dockerfile, config.yml, custom_models/quiet.json
+android/             Kotlin app (no dependencies), ci/smoke-test.sh
+docs/                screenshots
+```
+
+## Credits
+
+* Map data © OpenStreetMap contributors (ODbL).
+* Tiles from OpenFreeMap and Protomaps.
+* Built with MapLibre GL JS (BSD-3), GraphHopper (Apache-2.0) and Photon (komoot).

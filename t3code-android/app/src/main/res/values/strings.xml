@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AgentView</string>
+    <string name="setup_title">Server setup</string>
+    <string name="setup_disclaimer">Unofficial Android wrapper for a self-hosted T3 Code server. Not affiliated with, endorsed by, or maintained by T3 Tools, Inc.</string>
+    <string name="setup_hint">http://100.x.y.z:3773 or pairing URL</string>
+    <string name="setup_help">Paste your server address, or better, the full pairing URL printed by `t3 pair` (it looks like http://HOST:3773/pair#token=…). The token is used once to sign this app in; only the server address is stored.</string>
+    <string name="setup_connect">Connect</string>
+    <string name="setup_ptr">Pull down to refresh</string>
+    <string name="setup_invalid">Enter an http:// or https:// address</string>
+    <string name="shortcut_change_server">Change server</string>
+    <string name="error_title">Can\'t reach your T3 Code server</string>
+    <string name="retry">Retry</string>
+    <string name="change_server">Change server</string>
+    <string name="reload">Reload</string>
+    <string name="exit">Exit</string>
+    <string name="cancel">Cancel</string>
+    <string name="root_back_title">AgentView</string>
+    <string name="webview_old_title">Android System WebView is too old</string>
+    <string name="webview_old_body">This phone uses %1$s version %2$s. The T3 Code web app needs version %3$d or newer, so it may show a blank screen.\n\nOpen the Play Store and update “Android System WebView” and “Google Chrome” (on Android 7–9 Chrome may be the WebView provider), then restart this app.</string>
+    <string name="webview_update">Open Play Store</string>
+    <string name="webview_ignore">Continue anyway</string>
+    <string name="download_started">Downloading…</string>
+    <string name="download_unsupported">This download type isn\'t supported in the app</string>
+    <string name="no_file_picker">No file picker app available</string>
+</resources>
