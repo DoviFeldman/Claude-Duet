@@ -8,7 +8,7 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; font-family: Roboto, "Segoe UI", Arial, sans-serif; color: var(--text); -webkit-tap-highlight-color: transparent; }
-#map { position: absolute; inset: 0; background: #f2efe9; }
+#map { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: #f2efe9; }
 .hidden { display: none !important; }
 .card { background: #fff; border-radius: 24px; box-shadow: var(--shadow); }
 svg { width: 24px; height: 24px; fill: currentColor; }
@@ -29,16 +29,21 @@ svg { width: 24px; height: 24px; fill: currentColor; }
 
 .dirpanel { position: absolute; top: calc(8px + var(--safe-top)); left: 8px; right: 8px; max-width: 480px; border-radius: 12px; padding: 8px 4px 8px 4px; z-index: 5; }
 .dirrow { display: flex; align-items: center; }
-.dirinputs { flex: 1; display: flex; flex-direction: column; gap: 6px; }
-.dirfield { display: flex; align-items: center; gap: 10px; background: #f1f3f4; border-radius: 8px; padding: 0 10px; height: 40px; }
+.dirinputs { flex: 1; display: flex; flex-direction: column; }
+.dirfield + .dirfield { margin-top: 6px; }
+.dirfield { display: flex; align-items: center; background: #f1f3f4; border-radius: 8px; padding: 0 10px; height: 40px; }
 .dirfield input { flex: 1; border: 0; background: transparent; outline: none; font-size: 15px; min-width: 0; }
+.dirfield > span { margin-right: 10px; }
 .dot-from { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--muted); flex: none; }
 .dot-to { width: 10px; height: 10px; border-radius: 50% 50% 50% 0; background: #ea4335; transform: rotate(-45deg); flex: none; }
-.modechip { margin: 8px 0 0 48px; display: inline-block; font-size: 13px; color: var(--blue); background: #e8f0fe; border-radius: 16px; padding: 4px 12px; }
-.dirresults { top: calc(130px + var(--safe-top)); }
+.modes { display: flex; flex-wrap: wrap; margin: 8px 0 0 44px; }
+.mode { border: 1px solid #dadce0; background: #fff; color: var(--muted); border-radius: 16px; padding: 5px 12px; margin: 0 6px 4px 0; font-size: 13px; cursor: pointer; font-family: inherit; }
+.mode.active { color: var(--blue); background: #e8f0fe; border-color: #e8f0fe; font-weight: 500; }
+.dirresults { top: calc(140px + var(--safe-top)); }
 
-#fabs { position: absolute; right: 16px; bottom: calc(28px + var(--safe-bottom)); display: flex; flex-direction: column; align-items: center; gap: 14px; z-index: 4; transition: bottom .2s; }
+#fabs { position: absolute; right: 16px; bottom: calc(28px + var(--safe-bottom)); display: flex; flex-direction: column; align-items: center; z-index: 4; transition: bottom .2s; }
 body.sheet-open #fabs { bottom: calc(var(--sheet-h, 180px) + 16px); }
+#fabs > * + * { margin-top: 14px; }
 .fab { width: 56px; height: 56px; border-radius: 16px; border: 0; background: #fff; color: var(--muted); box-shadow: var(--shadow); display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .fab.small { width: 40px; height: 40px; border-radius: 12px; }
 .fab.small svg { width: 20px; height: 20px; }
@@ -52,14 +57,17 @@ body.sheet-open #fabs { bottom: calc(var(--sheet-h, 180px) + 16px); }
 .sheet .sub { color: var(--muted); font-size: 14px; margin-bottom: 12px; }
 .sheet .route-time { font-size: 22px; color: #188038; }
 .sheet .route-dist { color: var(--muted); font-size: 16px; margin-left: 6px; }
-.sheet .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.sheet .actions { display: flex; flex-wrap: wrap; }
 .btn { border: 1px solid #dadce0; background: #fff; color: var(--blue); border-radius: 18px; padding: 8px 16px; font-size: 14px; font-weight: 500; cursor: pointer; }
 .btn.primary { background: var(--blue); color: #fff; border-color: var(--blue); }
 .steps { list-style: none; padding: 0; margin: 12px 0 0; border-top: 1px solid #eee; }
-.steps li { padding: 10px 0; border-bottom: 1px solid #f1f3f4; font-size: 14px; display: flex; justify-content: space-between; gap: 12px; }
-.steps .d { color: var(--muted); white-space: nowrap; }
+.steps li { padding: 10px 0; border-bottom: 1px solid #f1f3f4; font-size: 14px; display: flex; align-items: center; }
+.steps .ic { width: 28px; flex: none; font-size: 18px; color: var(--muted); text-align: center; margin-right: 8px; }
+.steps .t { flex: 1; }
+.steps .d { color: var(--muted); white-space: nowrap; margin-left: 12px; }
+.sheet .actions .btn { margin-right: 8px; }
 
-.scrim { position: absolute; inset: 0; background: rgba(0,0,0,.35); z-index: 9; }
+.scrim { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: rgba(0,0,0,.35); z-index: 9; }
 .drawer { position: absolute; top: 0; bottom: 0; left: 0; width: 290px; max-width: 85vw; background: #fff; z-index: 10; transform: translateX(-105%); transition: transform .2s; padding-top: calc(16px + var(--safe-top)); box-shadow: var(--shadow); display: flex; flex-direction: column; }
 .drawer.open { transform: none; }
 .drawer-title { font-size: 20px; padding: 8px 24px 16px; color: var(--muted); }
@@ -67,12 +75,13 @@ body.sheet-open #fabs { bottom: calc(var(--sheet-h, 180px) + 16px); }
 .drawer-item:active { background: #f1f3f4; }
 .drawer-status { margin-top: auto; padding: 16px 24px; font-size: 12px; color: var(--muted); line-height: 1.5; word-break: break-word; }
 
-.dialog { position: absolute; inset: 0; background: rgba(0,0,0,.35); z-index: 20; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.dialog { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: rgba(0,0,0,.35); z-index: 20; display: flex; align-items: center; justify-content: center; padding: 16px; }
 .dialog-card { border-radius: 12px; padding: 16px 20px; width: 100%; max-width: 420px; max-height: 90vh; overflow-y: auto; }
 .dialog-card h3 { margin: 4px 0 12px; font-weight: 500; }
 .dialog-card label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 10px; }
 .dialog-card input, .dialog-card select { display: block; width: 100%; margin-top: 4px; padding: 8px; font-size: 15px; border: 1px solid #dadce0; border-radius: 6px; background: #fff; }
-.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.dialog-actions { display: flex; justify-content: flex-end; margin-top: 8px; }
+.dialog-actions .btn { margin-left: 8px; }
 
 .toast { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(100px + var(--safe-bottom)); background: #323232; color: #fff; padding: 10px 16px; border-radius: 6px; font-size: 14px; z-index: 30; max-width: 90vw; text-align: center; }
 

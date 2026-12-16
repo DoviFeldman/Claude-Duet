@@ -78,9 +78,25 @@ class MainActivity : Activity(), GpsTracker.Listener {
         web.webViewClient = AssetWebViewClient()
 
         loadedConfigVersion = prefs.configVersion
-        web.loadUrl(START_URL)
+        web.loadUrl(startUrl(intent))
         OfflineMaps.checkPending(this)
         requestPermissionsIfNeeded()
+    }
+
+    /**
+     * Optional intent extra "route" = "lat,lon;lat,lon[;mode]" opens directions between two
+     * points (handled by the web app's #route= link; used by the CI smoke test).
+     */
+    private fun startUrl(i: Intent?): String {
+        val route = i?.getStringExtra("route")?.takeIf { it.isNotBlank() } ?: return START_URL
+        return "$START_URL#route=" + Uri.encode(route, ",;.-")
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        // Same document, new #route= fragment: the page handles it on "hashchange".
+        if (intent.hasExtra("route")) web.loadUrl(startUrl(intent))
     }
 
     override fun onStart() {
@@ -96,7 +112,7 @@ class MainActivity : Activity(), GpsTracker.Listener {
             loadedConfigVersion = prefs.configVersion
             pageReady = false
             bridge.close()
-            web.loadUrl(START_URL)
+            web.loadUrl(startUrl(intent))
         }
         if (!GpsTracker.isGpsEnabled(this)) chip.text = "GPS is off – tap to turn on location"
     }

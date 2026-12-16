@@ -1,0 +1,138 @@
+# Publishes gps-maps/web (plus the Chicago road graph) to GitHub Pages and tests it,
+# first on a local server, then at the live Pages URL.
+name: GPS Maps Pages
+
+on:
+  push:
+    branches: [main, gps-maps]
+    paths:
+      - "gps-maps/web/**"
+      - "gps-maps/graph/**"
+      - "gps-maps/tests/**"
+      - ".github/workflows/gps-maps-pages.yml"
+      - ".github/workflows/gps-maps-graph.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: gps-maps-pages
+  cancel-in-progress: false
+
+jobs:
+  graph:
+    uses: ./.github/workflows/gps-maps-graph.yml
+
+  build:
+    name: Build site + browser test
+    needs: graph
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Assemble site
+        run: |
+          mkdir -p _site
+          cp -r gps-maps/web/. _site/
+          mkdir -p _site/data
+          touch _site/.nojekyll
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: chicago-graph
+          path: _site/data
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Playwright
+        working-directory: gps-maps/tests
+        run: |
+          npm install --no-save playwright@1
+          npx playwright install --with-deps chromium
+
+      - name: Browser test against a local server (real tiles, search and graph)
+        working-directory: gps-maps/tests
+        run: |
+          python3 -m http.server 8765 --directory "$GITHUB_WORKSPACE/_site" >/dev/null 2>&1 &
+          sleep 1
+          BASE_URL=http://localhost:8765/ OUT=out-local node e2e.js
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pages-test-local
+          path: gps-maps/tests/out-local/
+          if-no-files-found: warn
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      page_url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+  verify:
+    name: Verify live Pages URL
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: curl checks
+        env:
+          URL: ${{ needs.deploy.outputs.page_url }}
+        run: |
+          echo "Pages URL: $URL"
+          for i in $(seq 1 20); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$URL") && [ "$code" = 200 ] && break
+            echo "waiting for Pages ($code)"; sleep 15
+          done
+          curl -fsS "$URL" | grep -q "GPS Maps"
+          curl -fsS -o /dev/null -w 'router-worker.js %{http_code} %{size_download} bytes\n' "${URL}router-worker.js"
+          curl -fsS -o /dev/null -w 'graph %{http_code} %{size_download} bytes\n' "${URL}data/chicago-graph.bin.gz"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Playwright
+        working-directory: gps-maps/tests
+        run: |
+          npm install --no-save playwright@1
+          npx playwright install --with-deps chromium
+
+      - name: Headless browser test of the live site
+        working-directory: gps-maps/tests
+        env:
+          BASE_URL: ${{ needs.deploy.outputs.page_url }}
+        run: OUT=out-live node e2e.js
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pages-test-live
+          path: gps-maps/tests/out-live/
+          if-no-files-found: warn

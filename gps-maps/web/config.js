@@ -2,22 +2,29 @@
 // Values here can be overridden by the Settings dialog (stored in localStorage)
 // and, inside the Android app, by the native settings screen.
 window.GPSMAPS_CONFIG = {
-  // GraphHopper base URL. "/api" = proxied by the bundled nginx (router/nginx.conf).
-  routerUrl: "/api",
-  // GraphHopper profile defined in router/graphhopper/config.yml
+  // Routing. Empty routerUrl = built-in router: the Chicago road graph below is loaded
+  // into the browser and routed in a Web Worker (no server). Set a GraphHopper base URL
+  // (e.g. "/api" behind router/nginx.conf) to use a self-hosted server instead.
+  routerUrl: "",
+  graphUrl: "data/chicago-graph.bin.gz",
+  // GraphHopper profile (only used with routerUrl)
   profile: "quiet",
-  // Geocoder. Photon-compatible (public komoot instance, or your self-hosted Photon)
-  // or Nominatim-compatible ("https://nominatim.openstreetmap.org").
+  // Geocoder: Photon (komoot, OpenStreetMap data) with Nominatim as fallback. No Google.
   searchUrl: "https://photon.komoot.io/api",
   searchType: "photon",
+  fallbackSearchUrl: "https://nominatim.openstreetmap.org/search",
+  // Search results are biased towards this point (Chicago) when the map is elsewhere.
+  biasCenter: [-87.6298, 41.8781],
   // auto | pmtiles | online
   mapSource: "auto",
-  // Self-hosted PMTiles extract produced by router/setup.sh (served by nginx with Range support)
-  pmtilesUrl: "tiles/region.pmtiles",
-  // Online fallback: OpenFreeMap vector tiles (OpenStreetMap data, no API key, no Google)
+  // Self-hosted PMTiles extract produced by router/setup.sh (served by nginx with Range support).
+  // Empty = skip (the GitHub Pages build has none).
+  pmtilesUrl: "",
+  // Online map: OpenFreeMap vector tiles (OpenStreetMap data, no API key, no Google)
   onlineStyle: "https://tiles.openfreemap.org/styles/liberty",
-  // Initial view before the first GPS fix
-  center: [-98.58, 39.83],
-  zoom: 3.5,
+  onlineTiles: "https://tiles.openfreemap.org/planet",
+  // Initial view before the first GPS fix: Chicago
+  center: [-87.6298, 41.8781],
+  zoom: 12,
   units: "auto"
 };

@@ -1,24 +1,47 @@
-name: Android
+# GPS Maps Android app: build the APK (bundling gps-maps/web + the Chicago road graph),
+# run an emulator smoke test on API 28 and, when it passes, attach the APK to the
+# gps-maps-v0.1 release.
+name: GPS Maps Android
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, gps-maps]
+    paths:
+      - "gps-maps/**"
+      - ".github/workflows/gps-maps.yml"
+      - ".github/workflows/gps-maps-graph.yml"
   pull_request:
+    paths:
+      - "gps-maps/**"
+      - ".github/workflows/gps-maps.yml"
+      - ".github/workflows/gps-maps-graph.yml"
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: android-${{ github.ref }}
+  group: gps-maps-android-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  graph:
+    uses: ./.github/workflows/gps-maps-graph.yml
+
   build:
     name: Build debug APK
+    needs: graph
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+
+      # The web app is the single source: gps-maps/web is packed into the APK assets by
+      # app/build.gradle.kts. The road graph goes into web/data (git-ignored) first.
+      - uses: actions/download-artifact@v4
+        with:
+          name: chicago-graph
+          path: gps-maps/web/data
 
       - uses: actions/setup-java@v4
         with:
@@ -28,13 +51,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Build
-        working-directory: android
+        working-directory: gps-maps/android
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon --stacktrace assembleDebug
 
-      - name: Rename APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk gps-maps-debug.apk
+      - name: Check APK contents
+        run: |
+          APK=gps-maps/android/app/build/outputs/apk/debug/app-debug.apk
+          unzip -l "$APK" | grep -E "assets/(index.html|app.js|router-worker.js|data/chicago-graph.bin.gz)"
+          cp "$APK" gps-maps-debug.apk
 
       - uses: actions/upload-artifact@v4
         with:
@@ -70,9 +96,9 @@ jobs:
           profile: pixel_2
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
-          script: APK=gps-maps-debug.apk OUT=smoke-artifacts bash android/ci/smoke-test.sh
+          script: APK=gps-maps-debug.apk OUT=smoke-artifacts bash gps-maps/android/ci/smoke-test.sh
 
-      - name: Upload screenshot and logs
+      - name: Upload screenshots and logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -81,9 +107,9 @@ jobs:
           if-no-files-found: warn
 
   release:
-    name: Publish GitHub Release
-    needs: build
-    if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
+    name: Attach APK to release gps-maps-v0.1
+    needs: [build, smoke-test]
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -92,10 +118,13 @@ jobs:
 
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: build-${{ github.run_number }}
-          name: GPS Maps build ${{ github.run_number }}
+          tag_name: gps-maps-v0.1
+          target_commitish: ${{ github.sha }}
+          name: GPS Maps v0.1
           body: |
-            Debug APK built from ${{ github.sha }}.
+            GPS Maps debug APK (Chicago, no Google services). Built from ${{ github.sha }}
+            (run ${{ github.run_number }}); passed the API 28 emulator smoke test.
             Install on the phone: download `gps-maps-debug.apk`, open it, allow "install unknown apps".
+            Routing works offline on the bundled Chicago road graph; map tiles and search need a connection.
           files: gps-maps-debug.apk
-          make_latest: "true"
+          make_latest: "false"
