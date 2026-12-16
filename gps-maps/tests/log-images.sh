@@ -7,10 +7,10 @@ for dir in "$@"; do
     [ -f "$f" ] || continue
     tmp="$(mktemp --suffix=.jpg)"
     if command -v convert >/dev/null; then convert "$f" -resize '900x900>' -quality 72 "$tmp"; else cp "$f" "$tmp"; fi
-    echo "IMG-BEGIN $(basename "$f")"
+    echo "IMG-BEGIN $(basename "$dir")-$(basename "$f")"
     base64 -w 0 "$tmp" | fold -w 6000
     echo
-    echo "IMG-END $(basename "$f")"
+    echo "IMG-END $(basename "$dir")-$(basename "$f")"
     rm -f "$tmp"
   done
 done

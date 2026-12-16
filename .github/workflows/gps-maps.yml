@@ -73,10 +73,16 @@ jobs:
           if-no-files-found: error
 
   smoke-test:
-    name: Emulator smoke test (API 28)
+    name: Emulator smoke test (API 28, ${{ matrix.gpu }})
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        gpu: [swiftshader_indirect, guest]
+    # the "guest" GPU mode is informational only
+    continue-on-error: ${{ matrix.gpu != 'swiftshader_indirect' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -99,7 +105,7 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          emulator-options: -no-window -gpu ${{ matrix.gpu }} -noaudio -no-boot-anim -camera-back none -no-snapshot
           script: APK=gps-maps-debug.apk OUT=smoke-artifacts bash gps-maps/android/ci/smoke-test.sh
 
       - name: Screenshots to log
@@ -110,7 +116,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: smoke-test-results
+          name: smoke-test-results-${{ matrix.gpu }}
           path: smoke-artifacts/
           if-no-files-found: warn
 

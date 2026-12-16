@@ -72,7 +72,7 @@
   }
 
   // Google-Maps-like style for MapLibre 1.x (old WebViews), on OpenFreeMap's
-  // OpenMapTiles-schema vector tiles. Glyphs are bundled in assets/fonts.
+  // OpenMapTiles-schema vector tiles and fonts.
   function legacyStyle() {
     const F = ["Noto Sans Regular"];
     const road = (id, filter, color, w, minzoom) => ({
@@ -82,7 +82,7 @@
     });
     return {
       version: 8,
-      glyphs: absUrl("assets/fonts/") + "{fontstack}/{range}.pbf",
+      glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
       sources: { omt: { type: "vector", url: CFG.onlineTiles,
         attribution: '<a href="https://openfreemap.org">OpenFreeMap</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' } },
       layers: [
@@ -203,7 +203,11 @@
       zoom: CFG.zoom,
       attributionControl: false,
       hash: false,
-      maxPitch: 60
+      maxPitch: 60,
+      // keep the last frame in the canvas: avoids blank map areas with software GL
+      // (old WebViews, emulators, headless browsers) when the page is re-composited
+      preserveDrawingBuffer: true,
+      canvasContextAttributes: { preserveDrawingBuffer: true, antialias: false }
     });
     window.__map = map; // for debugging / tests
     map.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-left");
@@ -221,12 +225,7 @@
       // Missing glyph ranges / offline tiles produce errors; don't spam the user.
       if (mapErrors++ < 5) console.warn("GPSMAPS map error: " + (e && e.error && e.error.message));
     });
-    map.once("idle", () => {
-      const src = Object.keys(map.getStyle().sources).filter((k) => map.getSource(k).type === "vector")[0];
-      let n = -1;
-      try { n = src ? map.querySourceFeatures(src).length : -1; } catch (err) { /* ignore */ }
-      console.log("GPSMAPS map idle: source " + src + " features=" + n + " zoom=" + map.getZoom().toFixed(1));
-    });
+    map.once("idle", () => setTimeout(logRenderState, 3000));
     map.on("dragstart", () => setFollow(false));
     map.on("moveend", () => {
       localStorage.setItem("gpsmaps.view", JSON.stringify({ center: map.getCenter().toArray(), zoom: map.getZoom() }));
@@ -234,6 +233,24 @@
     map.on("contextmenu", (e) => dropPin(e.lngLat));
     setupLongPress();
     updateDrawerStatus();
+  }
+
+  // Diagnostics for CI: are tiles loaded, and does the canvas actually contain a map?
+  function logRenderState() {
+    const src = Object.keys(map.getStyle().sources).filter((k) => map.getSource(k).type === "vector")[0];
+    let n = -1, painted = -1;
+    try { n = src ? map.querySourceFeatures(src, { sourceLayer: "transportation" }).length : -1; } catch (err) { /* ignore */ }
+    try {
+      const c = document.createElement("canvas"); c.width = 48; c.height = 48;
+      const ctx = c.getContext("2d");
+      ctx.drawImage(map.getCanvas(), 0, 0, 48, 48);
+      const d = ctx.getImageData(0, 0, 48, 48).data;
+      const seen = {};
+      for (let i = 0; i < d.length; i += 4) seen[(d[i] >> 4) + "," + (d[i + 1] >> 4) + "," + (d[i + 2] >> 4)] = 1;
+      painted = Object.keys(seen).length;
+    } catch (err) { /* ignore */ }
+    console.log("GPSMAPS render: source=" + src + " road features=" + n + " canvas colours=" + painted +
+      " canvas=" + map.getCanvas().width + "x" + map.getCanvas().height + " zoom=" + map.getZoom().toFixed(1));
   }
 
   function setupLongPress() {

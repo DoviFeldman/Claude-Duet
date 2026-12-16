@@ -71,6 +71,10 @@ map=0; dot=0; graph=0; route=0
 wait_log "GPSMAPS map loaded" 90 && map=1
 wait_log "GPSMAPS location 41.87500,-87.62500" 60 && dot=1
 wait_log "GPSMAPS graph loaded" 90 && graph=1
+# the map canvas must contain more than a background: roads loaded and drawn
+wait_log "GPSMAPS render:" 60
+render=0
+if web_log | grep "GPSMAPS render:" | tail -1 | grep -qE "road features=[1-9][0-9]* canvas colours=([5-9]|[1-9][0-9]+) "; then render=1; fi
 sleep 8 # let the tiles render
 adb exec-out screencap -p > "$OUT/01-map-location.png" || true
 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb shell cat /sdcard/ui.xml > "$OUT/ui-dump.xml" 2>/dev/null || true
@@ -90,12 +94,12 @@ echo "== web console"
 grep -E "GpsMapsWeb" "$OUT/logcat.txt" | tail -40 || true
 grep -E "GpsMaps |chip:|AndroidRuntime" "$OUT/logcat.txt" | tail -10 || true
 
-echo "chip=$chip map=$map dot=$dot graph=$graph route=$route"
+echo "chip=$chip map=$map render=$render dot=$dot graph=$graph route=$route"
 if grep -q "FATAL EXCEPTION" "$OUT/logcat.txt"; then
   echo "App crashed:"; grep -A 20 "FATAL EXCEPTION" "$OUT/logcat.txt" | head -40
   exit 1
 fi
-if [ "$chip$map$dot$graph$route" = "11111" ]; then
+if [ "$chip$map$render$dot$graph$route" = "111111" ]; then
   echo "SMOKE TEST PASSED"
   exit 0
 fi
