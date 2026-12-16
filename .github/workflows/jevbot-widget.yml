@@ -113,6 +113,17 @@ jobs:
           # Each line of `script` runs as its own shell command, so the whole test lives in one script.
           script: bash ci/smoke.sh
 
+      # Screenshots also go into the log (base64, between markers), for viewers that can't fetch artifacts.
+      - name: Print screenshots to the log
+        if: always()
+        run: |
+          for f in smoke-artifacts/*.png; do
+            [ -f "$f" ] || continue
+            echo "=====PNG-BEGIN $(basename "$f")"
+            base64 -w 0 "$f"; echo
+            echo "=====PNG-END $(basename "$f")"
+          done
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:

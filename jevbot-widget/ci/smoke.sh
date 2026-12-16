@@ -147,7 +147,8 @@ grep -q "$PKG:id/widget_btn_mic" "$OUT/ui-widget-initial.xml" || fail "widget mi
 grep -q "$PKG:id/widget_btn_text" "$OUT/ui-widget-initial.xml" || fail "widget keyboard button missing"
 shot 01-widget-added.png
 adb shell dumpsys appwidget > "$OUT/dumpsys-appwidget.txt"
-grep -q "$PKG/.JevBotWidgetProvider" "$OUT/dumpsys-appwidget.txt" || fail "provider not in dumpsys appwidget"
+grep -n -A3 -i "jevbot" "$OUT/dumpsys-appwidget.txt" | head -40 || true
+grep -q "JevBotWidgetProvider" "$OUT/dumpsys-appwidget.txt" || fail "provider not in dumpsys appwidget"
 adb logcat -d -s JevBotWidget:I > "$OUT/logcat-widget.txt" || true
 grep -q "onUpdate ids=" "$OUT/logcat-widget.txt" || fail "provider never got APPWIDGET_UPDATE"
 log "PASS: widget added, APPWIDGET_UPDATE handled, RemoteViews rendered"
