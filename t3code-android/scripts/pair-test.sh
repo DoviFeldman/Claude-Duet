@@ -19,7 +19,15 @@ dump() {
 
 source "$(dirname "$0")/ui-lib.sh"
 
-TOKEN=$(grep -aoE 'token=[A-Za-z0-9_.~-]+' "$T3_LOG" | head -1 | cut -d= -f2)
+# The startup token printed by `t3 serve` expires after 5 minutes, which the emulator boot can
+# outlast. Mint a fresh one with `t3 pair` (as a user would) when we know the server's home.
+TOKEN=""
+if [[ -n "${T3_HOME:-}" ]]; then
+  npx -y t3@"${T3_VERSION:-0.1.16}" pair --base-dir "$T3_HOME" --ttl 30m > "$OUT/t3-pair.txt" 2>&1 || true
+  TOKEN=$(grep -aoE 'token=[A-Za-z0-9_.~-]+' "$OUT/t3-pair.txt" | head -1 | cut -d= -f2)
+  [[ -n "$TOKEN" ]] || { log "t3 pair gave no token:"; tail -20 "$OUT/t3-pair.txt"; }
+fi
+[[ -n "$TOKEN" ]] || TOKEN=$(grep -aoE 'token=[A-Za-z0-9_.~-]+' "$T3_LOG" | head -1 | cut -d= -f2)
 [[ -n "$TOKEN" ]] || fail "no pairing token in server log"
 log "server token found (${#TOKEN} chars)"
 

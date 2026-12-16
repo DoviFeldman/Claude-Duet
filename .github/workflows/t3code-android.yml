@@ -234,6 +234,7 @@ jobs:
           PATCHED_APK: apk/t3code-android9.apk
           OFFICIAL_APK: official/official-upstream.apk
           CONNECT: "1"
+          T3_HOME: ${{ runner.temp }}/t3home
           T3_LOG: ${{ runner.temp }}/t3.log
           ARTIFACT_DIR: emulator-artifacts
         with:

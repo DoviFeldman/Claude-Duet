@@ -62,12 +62,16 @@ log "PASS"
 # (clerk://com.t3tools.t3code.callback)? Tapping "Continue with GitHub" only starts a sign-in
 # attempt; Clerk rejects a non-allowlisted redirect_url before sending the browser to GitHub.
 # Nothing is typed and no account is created.
+# Skip Chrome's first-run screen so the page Clerk opens is visible (emulator images are debuggable).
+adb shell 'echo "_ --disable-fre --no-default-browser-check --no-first-run" > /data/local/tmp/chrome-command-line' || true
+adb shell am set-debug-app --persistent com.android.chrome >/dev/null 2>&1 || true
+adb shell am force-stop com.android.chrome || true
 if tap "Continue with GitHub"; then
-  sleep 15
+  sleep 20
   adb exec-out screencap -p > "$OUT/screen-3-oauth.png"
   RES=$(adb shell dumpsys activity activities | grep -m1 mResumedActivity | tr -s ' ')
   OT=$(texts)
-  adb logcat -d -v threadtime | grep -iE "ClerkLog|redirect|oauth" | grep -v "Rejecting re-init" | tail -20 > "$OUT/oauth-log.txt"
+  adb logcat -d -v threadtime | grep -iE "ClerkLog|redirect|oauth|START u0.*VIEW|github" | grep -v "Rejecting re-init" | tail -25 > "$OUT/oauth-log.txt"
   log "oauth resumed: $RES"
   log "oauth screen: $OT"
   cat "$OUT/oauth-log.txt"
