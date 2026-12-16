@@ -17,7 +17,7 @@ rc=$?
 [[ $rc -eq 0 ]] || exit $rc
 if [[ -n "${T3_LOG:-}" && -s "${T3_LOG}" ]]; then
   if ! bash "$here/pair-test.sh" com.t3tools.t3code.android9 "$T3_LOG"; then
-    [[ "${PAIRING_STRICT:-0}" == 1 ]] && exit 1
-    echo "pairing test failed (non-fatal: PAIRING_STRICT != 1)"
+    [[ "${PAIRING_STRICT:-1}" == 1 ]] && exit 1
+    echo "pairing test failed (PAIRING_STRICT=0, ignored)"
   fi
 fi

@@ -44,12 +44,15 @@ from Google Play and reads its manifest:
   `apps/mobile/app.config.ts` (`expo-build-properties` → `minSdkVersion: 24`), react-native
   0.88.1 (`gradle/libs.versions.toml`: `minSdk = "24"`) and expo-modules-core 58.1.0
   (`safeExtGet("minSdkVersion", 24)`). No native dependency asks for more.
-- So the official app does not require a newer Android, and the source runs on Android 9: built
-  from the same commit, with only the package name changed, it launches, renders the home screen
-  and pairs with a real `t3 serve` on the API 28 emulator without any crash.
-- What blocks it on the phone is therefore the distribution, not the code: Play decides which
-  devices see the listing ("This app isn't compatible with your device" / not offered), and the
-  upstream GitHub mirror is a Play beta. Installing this APK by hand sidesteps both.
+- So neither the manifest nor the code needs a newer Android. Built from the same commit with
+  only the package name changed, the app installs on the API 28 emulator, renders the home
+  screen, pairs with a real `t3 serve` (server 0.1.16, same commit) through the normal
+  **Add environment** form, and loads the environment, with no crash in logcat.
+- The block is in distribution, not in the app: the Play listing (which decides per device
+  whether to offer the app, and can exclude devices or Android versions in the Play Console
+  independently of the APK) and the GitHub mirror, which is a Play *beta* build. Installing this
+  APK by hand avoids both. (The Play page cannot be read without JavaScript, so CI cannot show
+  which device rule applies.)
 - `apps/mobile-nitro` (the experimental rewrite, also mirrored as `t3code-nitro-android-*.apk`)
   needs Android 8.0 (`minSdk = 26` in `apps/mobile-nitro/android/app/build.gradle.kts`), which is
   also fine for Android 9, but it is an early preview. This build uses the main app.

@@ -117,7 +117,7 @@ You need JDK 17 and the Android SDK (Android Studio or command-line tools) with 
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-## CI (`.github/workflows/android.yml`)
+## CI (`.github/workflows/t3code-android.yml`, jobs *Build WebView fallback* / *WebView fallback on API 28 emulator*)
 
 - **build**: runs `./gradlew assembleDebug` on `ubuntu-latest` (the Android SDK is already on
   the runner) and uploads the APK as an artifact.
