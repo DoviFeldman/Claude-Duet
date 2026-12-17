@@ -75,6 +75,8 @@ jobs:
 
       - name: Screenshots to log
         if: always()
+        env:
+          LOG_CANVAS: "*05-route-quiet-canvas.png"
         run: bash gps-maps/tests/log-images.sh gps-maps/tests/out-local/desktop gps-maps/tests/out-local/android gps-maps/tests/out-local/iphone gps-maps/tests/out-local/legacy
 
       - uses: actions/upload-artifact@v4

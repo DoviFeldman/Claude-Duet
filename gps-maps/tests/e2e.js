@@ -378,6 +378,17 @@ function pickDevice(names) {
     const summary = await page.textContent("#sheetBody");
     check("route summary shows time and distance", /min/.test(summary) && /(mi|km|ft|m)\)/.test(summary), summary.slice(0, 80));
     await shot("05-route-quiet.png");
+    // the route really is drawn: count route-blue pixels in the map canvas (read back from WebGL)
+    const blue = await evalq(() => {
+      const c = window.__map.getCanvas(), t = document.createElement("canvas");
+      t.width = Math.max(1, c.width >> 2); t.height = Math.max(1, c.height >> 2);
+      const x = t.getContext("2d"); x.drawImage(c, 0, 0, t.width, t.height);
+      const d = x.getImageData(0, 0, t.width, t.height).data;
+      let n = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i + 2] > 160 && d[i] < 110 && d[i + 1] > 70 && d[i + 1] < 170) n++;
+      return n;
+    }).catch((e) => -1);
+    check("route line drawn on the map canvas", blue > 30, blue + " route-coloured pixels (1/4 scale)");
     for (const mode of ["fastest", "bike", "quiet"]) {
       mark = logs.length;
       await page.click('#modes .mode[data-mode="' + mode + '"]');
