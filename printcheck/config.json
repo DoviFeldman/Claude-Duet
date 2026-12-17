@@ -1,0 +1,27 @@
+{
+  "orca_bin_candidates": [
+    "/opt/orca-custom/orca-slicer.sh",
+    "/opt/orca-stock/AppRun",
+    "/opt/orca-dl/squashfs-root/AppRun"
+  ],
+  "profiles_dir_candidates": [
+    "/home/user/softfever/orcaslicer/resources/profiles",
+    "/opt/orca-profiles/resources/profiles"
+  ],
+  "defaults": {
+    "vendor": "BBL",
+    "machine": "Bambu Lab A1 mini 0.4 nozzle",
+    "process": "0.20mm Standard @BBL A1M",
+    "filament": "Generic PLA @BBL A1M"
+  },
+  "default_overrides": {},
+  "thresholds": {
+    "overhang_reach_warn": 1.0,
+    "overhang_reach_error": 3.0,
+    "bridge_warn": 15.0,
+    "bridge_error": 35.0,
+    "fragile_island_area": 4.0,
+    "min_slope_deg": 35
+  },
+  "custom_build_url": "https://github.com/DoviFeldman/Claude-Duet/releases/download/printcheck-orca-diagnostics-v1/orca-custom.tar.gz"
+}

@@ -1,0 +1,326 @@
+diff --git a/deps/Assimp/Assimp.cmake b/deps/Assimp/Assimp.cmake
+index 9b973a55..e2e19ec1 100644
+--- a/deps/Assimp/Assimp.cmake
++++ b/deps/Assimp/Assimp.cmake
+@@ -1,9 +1,9 @@
+ if(CMAKE_VERSION VERSION_LESS 3.22)
+     set(_assimp_url "https://github.com/assimp/assimp/archive/refs/tags/v5.3.1.tar.gz")
+-    set(_assimp_hash "SHA256=a07666be71afe1ad4bc008c2336b7c688aca391271188eb9108d0c6db1be53f1")
++    set(_assimp_hash "SHA256=6c4a4095f82e9e13d8765aa835a26852cc084a2a0085a379cc880bce97e9b320")
+ else()
+     set(_assimp_url "https://github.com/assimp/assimp/archive/refs/tags/v5.4.3.tar.gz")
+-    set(_assimp_hash "SHA256=66dfbaee288f2bc43172440a55d0235dfc7bf885dda6435c038e8000e79582cb")
++    set(_assimp_hash "SHA256=0a7e1e25327181949007b7176de00bd537d8092f053818bf2e825a81dc2b1abd")
+ endif()
+ 
+ # Assimp's bundled zlib (contrib/zlib) is too old to compile against the modern
+diff --git a/deps/AsyncMqtt/AsyncMqtt.cmake b/deps/AsyncMqtt/AsyncMqtt.cmake
+index e8871e63..5fa432b6 100644
+--- a/deps/AsyncMqtt/AsyncMqtt.cmake
++++ b/deps/AsyncMqtt/AsyncMqtt.cmake
+@@ -3,7 +3,7 @@
+ ExternalProject_Add(dep_AsyncMqtt
+     EXCLUDE_FROM_ALL ON
+     URL https://github.com/redboltz/async_mqtt/archive/refs/tags/10.3.1.tar.gz
+-    URL_HASH SHA256=0d4796534d1db9fcf948393d46aae9aa636aab3a2eb44843868358623363ae1c
++    URL_HASH SHA256=e13681be2214ecf9c4b290b80e73250a3a75da7eae6d01dff62e01441667230c
+     DOWNLOAD_DIR ${DEP_DOWNLOAD_DIR}/AsyncMqtt
+     CONFIGURE_COMMAND ""
+     BUILD_COMMAND ""
+diff --git a/deps/Blosc/Blosc.cmake b/deps/Blosc/Blosc.cmake
+index af4f015e..293ce119 100644
+--- a/deps/Blosc/Blosc.cmake
++++ b/deps/Blosc/Blosc.cmake
+@@ -9,9 +9,9 @@ endif()
+ if(IS_CROSS_COMPILE AND APPLE)
+     orcaslicer_add_cmake_project(Blosc
+         #URL https://github.com/Blosc/c-blosc/archive/refs/tags/v1.17.0.zip
+-        #URL_HASH SHA256=7463a1df566704f212263312717ab2c36b45d45cba6cd0dccebf91b2cc4b4da9
++        #URL_HASH SHA256=a045dea041f8d97a290aebf16a4f2b50276445151895feb82669becf321c272e
+         URL https://github.com/tamasmeszaros/c-blosc/archive/refs/heads/v1.17.0_tm.zip
+-        URL_HASH SHA256=dcb48bf43a672fa3de6a4b1de2c4c238709dad5893d1e097b8374ad84b1fc3b3
++        URL_HASH SHA256=328ddcf9c5f14858822609e015ff98a3f9924a2171bd3d3f92d2d3f3e07dd850
+         DEPENDS ${ZLIB_PKG}
+         # Patching upstream does not work this way with git version 2.28 installed on mac worker
+         # PATCH_COMMAND  ${GIT_EXECUTABLE} apply --ignore-space-change --whitespace=fix ${CMAKE_CURRENT_LIST_DIR}/blosc-mods.patch
+@@ -28,9 +28,9 @@ if(IS_CROSS_COMPILE AND APPLE)
+ else()
+     orcaslicer_add_cmake_project(Blosc
+         #URL https://github.com/Blosc/c-blosc/archive/refs/tags/v1.17.0.zip
+-        #URL_HASH SHA256=7463a1df566704f212263312717ab2c36b45d45cba6cd0dccebf91b2cc4b4da9
++        #URL_HASH SHA256=a045dea041f8d97a290aebf16a4f2b50276445151895feb82669becf321c272e
+         URL https://github.com/tamasmeszaros/c-blosc/archive/refs/heads/v1.17.0_tm.zip
+-        URL_HASH SHA256=dcb48bf43a672fa3de6a4b1de2c4c238709dad5893d1e097b8374ad84b1fc3b3
++        URL_HASH SHA256=328ddcf9c5f14858822609e015ff98a3f9924a2171bd3d3f92d2d3f3e07dd850
+         DEPENDS ${ZLIB_PKG}
+         # Patching upstream does not work this way with git version 2.28 installed on mac worker
+         # PATCH_COMMAND  ${GIT_EXECUTABLE} apply --ignore-space-change --whitespace=fix ${CMAKE_CURRENT_LIST_DIR}/blosc-mods.patch
+diff --git a/deps/CURL/CURL.cmake b/deps/CURL/CURL.cmake
+index c1f878fd..b9cd79fb 100644
+--- a/deps/CURL/CURL.cmake
++++ b/deps/CURL/CURL.cmake
+@@ -64,7 +64,7 @@ endif()
+ 
+ orcaslicer_add_cmake_project(CURL
+   URL                 https://github.com/curl/curl/archive/refs/tags/curl-8_23_0.zip
+-  URL_HASH            SHA256=4f443969ea4ea6ccb5ac984488683bb92384bc4df0affa3938ce77f20b30d853
++  URL_HASH            SHA256=f2414598a023543999703d06502b417a34e19fb106cce3b20244d8acda69d079
+   DEPENDS             ${ZLIB_PKG}
+   CMAKE_ARGS
+     -DBUILD_TESTING:BOOL=OFF
+diff --git a/deps/Cereal/Cereal.cmake b/deps/Cereal/Cereal.cmake
+index 7f87121f..8ec61525 100644
+--- a/deps/Cereal/Cereal.cmake
++++ b/deps/Cereal/Cereal.cmake
+@@ -4,7 +4,7 @@
+ #/|/
+ orcaslicer_add_cmake_project(Cereal
+     URL "https://github.com/USCiLab/cereal/archive/refs/tags/v1.3.0.zip"
+-    URL_HASH SHA256=71642cb54658e98c8f07a0f0d08bf9766f1c3771496936f6014169d3726d9657
++    URL_HASH SHA256=4574e41b5b34eb740989022f425dece3d59c0c6a588af227513a0ad37b6890e5
+     CMAKE_ARGS
+         -DJUST_INSTALL_CEREAL=ON
+         -DSKIP_PERFORMANCE_COMPARISON=ON
+diff --git a/deps/Draco/Draco.cmake b/deps/Draco/Draco.cmake
+index 77f73684..3610b547 100644
+--- a/deps/Draco/Draco.cmake
++++ b/deps/Draco/Draco.cmake
+@@ -6,7 +6,7 @@ endif ()
+ orcaslicer_add_cmake_project(Draco
+     ${_options}
+     URL https://github.com/google/draco/archive/refs/tags/1.5.7.zip
+-    URL_HASH SHA256=27b72ba2d5ff3d0a9814ad40d4cb88f8dc89a35491c0866d952473f8f9416b77
++    URL_HASH SHA256=4b8a8614e779441a703693d7e6931c717c9bdc0c4d69e4cca9b47870ee8f6fd8
+     CMAKE_ARGS
+         # The encoder and decoder tools duplicate draco.lib; see deps-windows.cmake.
+         "${DEP_LLD_FORCE_MULTIPLE}"
+diff --git a/deps/FFMPEG/FFMPEG.cmake b/deps/FFMPEG/FFMPEG.cmake
+index 9fa57e67..f51a1ec7 100644
+--- a/deps/FFMPEG/FFMPEG.cmake
++++ b/deps/FFMPEG/FFMPEG.cmake
+@@ -69,7 +69,7 @@ else ()
+     ExternalProject_Add(dep_FFMPEG
+         ${_ffmpeg_depends}
+         URL https://github.com/FFmpeg/FFmpeg/archive/refs/tags/n7.0.3.tar.gz
+-        URL_HASH SHA256=DEEDCABE339165214A3637DF4C86A507AEF0D793CF8774FF68735F4737E8DDBC
++        URL_HASH SHA256=df7e7ccd88fb5cb98da77cb66a6774667e9bdbf021251517d74d9e2275687ac3
+         DOWNLOAD_DIR ${DEP_DOWNLOAD_DIR}/FFMPEG
+         CONFIGURE_COMMAND ${_ffmpeg_configure_command}
+             ${_cross_cmd}
+diff --git a/deps/GLFW/GLFW.cmake b/deps/GLFW/GLFW.cmake
+index cef38efa..fc5be676 100644
+--- a/deps/GLFW/GLFW.cmake
++++ b/deps/GLFW/GLFW.cmake
+@@ -13,7 +13,7 @@ endif()
+ 
+ orcaslicer_add_cmake_project(GLFW
+     URL https://github.com/glfw/glfw/archive/refs/tags/3.4.zip
+-    URL_HASH SHA256=a133ddc3d3c66143eba9035621db8e0bcf34dba1ee9514a9e23e96afd39fd57a
++    URL_HASH SHA256=a73cffc956991efc73c704537143e4e2dd97f45d82ac58dc8a912b47efeb8367
+     CMAKE_ARGS
+         -DBUILD_SHARED_LIBS=${_build_shared}
+         -DGLFW_BUILD_DOCS=OFF
+diff --git a/deps/JPEG/JPEG.cmake b/deps/JPEG/JPEG.cmake
+index 7cb0b65d..65998b0e 100644
+--- a/deps/JPEG/JPEG.cmake
++++ b/deps/JPEG/JPEG.cmake
+@@ -14,7 +14,7 @@ endif ()
+ 
+ orcaslicer_add_cmake_project(JPEG
+     URL https://github.com/libjpeg-turbo/libjpeg-turbo/archive/refs/tags/3.2.0.zip
+-    URL_HASH SHA256=1b4c2cb6cba1ca5e53b9e85eeeab02154cab4b70894c96e97a9c747a26d19d63
++    URL_HASH SHA256=d3fec767839aa74f93b24015c8bc25801630c14d9ed48184647678bceafa4aba
+     CMAKE_ARGS
+         -DENABLE_SHARED=OFF
+         -DENABLE_STATIC=ON
+diff --git a/deps/MPFR/MPFR.cmake b/deps/MPFR/MPFR.cmake
+index 3790442c..7d1c877f 100644
+--- a/deps/MPFR/MPFR.cmake
++++ b/deps/MPFR/MPFR.cmake
+@@ -25,9 +25,9 @@ else ()
+     endif ()
+ 
+     ExternalProject_Add(dep_MPFR
+-        URL https://ftp.gnu.org/gnu/mpfr/mpfr-4.2.2.tar.bz2
+-            https://www.mpfr.org/mpfr-4.2.2/mpfr-4.2.2.tar.bz2
+-        URL_HASH SHA256=9ad62c7dc910303cd384ff8f1f4767a655124980bb6d8650fe62c815a231bb7b
++        URL https://archive.ubuntu.com/ubuntu/pool/main/m/mpfr4/mpfr4_4.2.2.orig.tar.xz
++            https://www.mpfr.org/mpfr-4.2.2/mpfr-4.2.2.tar.xz
++        URL_HASH SHA256=b67ba0383ef7e8a8563734e2e889ef5ec3c3b898a01d00fa0a6869ad81c6ce01
+         DOWNLOAD_DIR ${DEP_DOWNLOAD_DIR}/MPFR
+         BUILD_IN_SOURCE ON
+         CONFIGURE_COMMAND autoreconf -f -i && 
+diff --git a/deps/NLopt/NLopt.cmake b/deps/NLopt/NLopt.cmake
+index 07afc95a..f3750407 100644
+--- a/deps/NLopt/NLopt.cmake
++++ b/deps/NLopt/NLopt.cmake
+@@ -1,6 +1,6 @@
+ orcaslicer_add_cmake_project(NLopt
+   URL "https://github.com/stevengj/nlopt/archive/v2.5.0.tar.gz"
+-  URL_HASH SHA256=c6dd7a5701fff8ad5ebb45a3dc8e757e61d52658de3918e38bab233e7fd3b4ae
++  URL_HASH SHA256=9df1816f143e35fca548553148f83fbcea6b8d92ecaf704869581d7c57fb06b6
+   CMAKE_ARGS
+     -DNLOPT_PYTHON:BOOL=OFF
+     -DNLOPT_OCTAVE:BOOL=OFF
+diff --git a/deps/OCCT/OCCT.cmake b/deps/OCCT/OCCT.cmake
+index fed828ad..b7fd9d27 100644
+--- a/deps/OCCT/OCCT.cmake
++++ b/deps/OCCT/OCCT.cmake
+@@ -47,7 +47,7 @@ endif ()
+ 
+ orcaslicer_add_cmake_project(OCCT
+     URL https://github.com/Open-Cascade-SAS/OCCT/archive/refs/tags/V8_0_1.zip
+-    URL_HASH SHA256=7c033d917ee8f040c0512d289dcc5f02c148889d5bac17c3e25639accb44f0da
++    URL_HASH SHA256=1045f18b1cb1ff5819d074cc44b8951de779557d36e7e9ac0d487c717daf79f0
+     # 0001 makes BRepMesh pair each seam pcurve of a cone with the right side of the seam, which
+     # failed when the seam pcurve is slightly tilted (Open-Cascade-SAS/OCCT#572) or the adjacent
+     # pcurves end slightly past the seam. Either way the face meshed to a sliver or not at all.
+diff --git a/deps/OpenCV/OpenCV.cmake b/deps/OpenCV/OpenCV.cmake
+index 6592301b..c321944f 100644
+--- a/deps/OpenCV/OpenCV.cmake
++++ b/deps/OpenCV/OpenCV.cmake
+@@ -27,7 +27,7 @@ endif ()
+ orcaslicer_add_cmake_project(OpenCV
+     ${_options}
+     URL https://github.com/opencv/opencv/archive/refs/tags/4.14.0.tar.gz
+-    URL_HASH SHA256=ee8fb9b30eb60850431b4656447080e3737b56e45719c92b67f245950609f86e
++    URL_HASH SHA256=398d6ba9267cc80f4e2d0ba08d2007c2be7c3bd07c8df36d2014b2cf31ad7363
+     DEPENDS ${JPEG_PKG} ${PNG_PKG}
+     CMAKE_ARGS
+     -DBUILD_SHARED_LIBS=0
+diff --git a/deps/OpenEXR/OpenEXR.cmake b/deps/OpenEXR/OpenEXR.cmake
+index 72c924f5..be8e3d98 100644
+--- a/deps/OpenEXR/OpenEXR.cmake
++++ b/deps/OpenEXR/OpenEXR.cmake
+@@ -14,7 +14,7 @@ if (APPLE AND IS_CROSS_COMPILE)
+     ExternalProject_Add(dep_OpenEXR
+         EXCLUDE_FROM_ALL    ON
+         URL https://github.com/AcademySoftwareFoundation/openexr/archive/refs/tags/v2.5.5.zip
+-        URL_HASH SHA256=0307a3d7e1fa1e77e9d84d7e9a8694583fbbbfd50bdc6884e2c96b8ef6b902de
++        URL_HASH SHA256=78fe7cd6cf015c8c3bc8fdba64f4608e80773318498d96bbb61ec841c95a8287
+         INSTALL_DIR         ${DESTDIR}
+         DOWNLOAD_DIR        ${DEP_DOWNLOAD_DIR}/OpenEXR
+         ${_openxr_list_sep}
+@@ -50,7 +50,7 @@ endif ()
+ orcaslicer_add_cmake_project(OpenEXR
+     # GIT_REPOSITORY https://github.com/openexr/openexr.git
+     URL https://github.com/AcademySoftwareFoundation/openexr/archive/refs/tags/v2.5.5.zip
+-    URL_HASH SHA256=0307a3d7e1fa1e77e9d84d7e9a8694583fbbbfd50bdc6884e2c96b8ef6b902de
++    URL_HASH SHA256=78fe7cd6cf015c8c3bc8fdba64f4608e80773318498d96bbb61ec841c95a8287
+     PATCH_COMMAND ${_patch_cmd}
+     DEPENDS ${ZLIB_PKG}
+     GIT_TAG v2.5.5
+diff --git a/deps/OpenVDB/OpenVDB.cmake b/deps/OpenVDB/OpenVDB.cmake
+index df6ad9c9..ce5d0512 100644
+--- a/deps/OpenVDB/OpenVDB.cmake
++++ b/deps/OpenVDB/OpenVDB.cmake
+@@ -13,7 +13,7 @@ endif ()
+ orcaslicer_add_cmake_project(OpenVDB
+     #  support vs2022, update to 8.2
+     URL https://github.com/tamasmeszaros/openvdb/archive/a68fd58d0e2b85f01adeb8b13d7555183ab10aa5.zip 
+-    URL_HASH SHA256=f353e7b99bd0cbfc27ac9082de51acf32a8bc0b3e21ff9661ecca6f205ec1d81
++    URL_HASH SHA256=7c25e40b1f6794985e867a46822e6c91176627fe61d4b802749a7a338c234890
+     PATCH_COMMAND git apply ${OPENVDB_DIRECTORY_FLAG} --verbose --ignore-space-change --whitespace=fix ${CMAKE_CURRENT_LIST_DIR}/0001-clang19.patch
+     DEPENDS dep_TBB dep_Blosc dep_OpenEXR dep_Boost
+     CMAKE_ARGS
+diff --git a/deps/PNG/PNG.cmake b/deps/PNG/PNG.cmake
+index 1f8bc9cc..33d3d03d 100644
+--- a/deps/PNG/PNG.cmake
++++ b/deps/PNG/PNG.cmake
+@@ -1,6 +1,6 @@
+ orcaslicer_add_cmake_project(PNG
+         URL https://github.com/glennrp/libpng/archive/refs/tags/v1.6.59.zip
+-        URL_HASH SHA256=6fd97a1e5e2ac55cec0a538a9800a351eb3844086736291844ebd12db72ba433
++        URL_HASH SHA256=1e871a671d7c77df88bfbe953fa69cc03884ca6158e262406a8c1b1f1dd34bd1
+         DEPENDS ${ZLIB_PKG}
+         CMAKE_ARGS
+             -DPNG_SHARED=OFF
+diff --git a/deps/Qhull/Qhull.cmake b/deps/Qhull/Qhull.cmake
+index 97667021..dbebed6d 100644
+--- a/deps/Qhull/Qhull.cmake
++++ b/deps/Qhull/Qhull.cmake
+@@ -1,7 +1,7 @@
+ include(GNUInstallDirs)
+ orcaslicer_add_cmake_project(Qhull
+     URL "https://github.com/qhull/qhull/archive/v8.0.2.zip"
+-    URL_HASH SHA256=a378e9a39e718e289102c20d45632f873bfdc58a7a5f924246ea4b176e185f1e
++    URL_HASH SHA256=11ca07f9e0f11dbb203529d3f39fffc12025694877025f8693091ed1cf7bab03
+     CMAKE_ARGS 
+         -DINCLUDE_INSTALL_DIR=${CMAKE_INSTALL_INCLUDEDIR}
+ )
+diff --git a/deps/SLVS/SLVS.cmake b/deps/SLVS/SLVS.cmake
+index 8b73845a..3407b02d 100644
+--- a/deps/SLVS/SLVS.cmake
++++ b/deps/SLVS/SLVS.cmake
+@@ -5,7 +5,7 @@
+ # GPLv3, compatible with this fork's licence. Self-contained: no external dependencies.
+ orcaslicer_add_cmake_project(SLVS
+     URL https://github.com/JacobStoren/SolveSpaceLib/archive/4d8704523e4bf212fadf5189f92484244f670fea.zip
+-    URL_HASH SHA256=1c4bdde9c3c6ef20ea4b50b73601de56769f2eb131b36927d7c6489f102e6c30
++    URL_HASH SHA256=6cb6db996b7b731116189be90a4a55a2665e7639c4a2b4894ad1970e132a2c5b
+     PATCH_COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_LIST_DIR}/CMakeLists.txt.in ./CMakeLists.txt
+           COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_LIST_DIR}/arenautil.cpp ./libslvs/platform/arenautil.cpp
+ )
+diff --git a/deps/TBB/TBB.cmake b/deps/TBB/TBB.cmake
+index ce3bfd93..cb3b8784 100644
+--- a/deps/TBB/TBB.cmake
++++ b/deps/TBB/TBB.cmake
+@@ -9,7 +9,7 @@ endif()
+ orcaslicer_add_cmake_project(
+     TBB
+     URL "https://github.com/oneapi-src/oneTBB/archive/refs/tags/v2021.5.0.zip"
+-    URL_HASH SHA256=83ea786c964a384dd72534f9854b419716f412f9d43c0be88d41874763e7bb47
++    URL_HASH SHA256=d325af77019fe6979681eaa0adac4f26f46790734a1cfae12cec2c7811ed5637
+     PATCH_COMMAND ${_patch_command}
+     CMAKE_ARGS          
+         -DTBB_BUILD_SHARED=OFF
+diff --git a/deps/ZLIB/ZLIB.cmake b/deps/ZLIB/ZLIB.cmake
+index 0d5497e4..49b48088 100644
+--- a/deps/ZLIB/ZLIB.cmake
++++ b/deps/ZLIB/ZLIB.cmake
+@@ -5,7 +5,7 @@ orcaslicer_add_cmake_project(ZLIB
+   # GIT_TAG v1.2.11
+   #URL https://github.com/madler/zlib/archive/refs/tags/v1.2.11.zip
+   URL https://github.com/madler/zlib/archive/refs/tags/v1.2.13.zip
+-  #URL_HASH SHA256=f5cc4ab910db99b2bdbba39ebbdc225ffc2aa04b4057bc2817f1b94b6978cfc3
++  #URL_HASH SHA256=d889d192a56d052d4eea4a56d95d2a18c08362dcb23dd0eb463a7b800a29ece9
+   URL_HASH SHA256=c2856951bbf30e30861ace3765595d86ba13f2cf01279d901f6c62258c57f4ff
+   PATCH_COMMAND ${patch_command}
+   CMAKE_ARGS
+diff --git a/deps/libnoise/libnoise.cmake b/deps/libnoise/libnoise.cmake
+index 0e19f269..299dc739 100644
+--- a/deps/libnoise/libnoise.cmake
++++ b/deps/libnoise/libnoise.cmake
+@@ -1,4 +1,4 @@
+ orcaslicer_add_cmake_project(libnoise
+     URL https://github.com/SoftFever/Orca-deps-libnoise/archive/refs/tags/1.0.zip
+-        URL_HASH SHA256=96ffd6cc47898dd8147aab53d7d1b1911b507d9dbaecd5613ca2649468afd8b6
++        URL_HASH SHA256=0262aea21658dc7ee04aada550be91fba51acc6aeb71926338ef765ab870a13c
+ )
+\ No newline at end of file
+diff --git a/deps/python3/python3.cmake b/deps/python3/python3.cmake
+index 2ba4c81a..86dfa1bf 100644
+--- a/deps/python3/python3.cmake
++++ b/deps/python3/python3.cmake
+@@ -5,7 +5,7 @@ ProcessorCount(NPROC)
+ set(_python_version "3.12.13")
+ string(REGEX REPLACE "^([0-9]+\\.[0-9]+)\\..*" "\\1" _python_version_short "${_python_version}")
+ set(_python_url "https://www.python.org/ftp/python/${_python_version}/Python-${_python_version}.tar.xz")
+-set(_python_sha256 "c08bc65a81971c1dd5783182826503369466c7e67374d1646519adf05207b684")
++set(_python_sha256 "ab8116aef9593bccdcb78cc11346713a31da83e2a877cde3659fc25c36e219e7")
+ 
+ 
+ if(WIN32)
+diff --git a/deps/wxInspector/wxInspector.cmake b/deps/wxInspector/wxInspector.cmake
+index 4a5b2840..b7a7e3f9 100644
+--- a/deps/wxInspector/wxInspector.cmake
++++ b/deps/wxInspector/wxInspector.cmake
+@@ -24,7 +24,7 @@ endif ()
+ orcaslicer_add_cmake_project(
+     wxInspector
+     URL https://github.com/Noisyfox/wxInspector/archive/refs/tags/v1.0.0.zip
+-    URL_HASH SHA256=0ba163956f2d468b19a91b96c5aba66ee9610843ea41dda628ea44cdafde7db7
++    URL_HASH SHA256=c65b1c79d5804e8dc1fdbaafea473537a1e62a26a4d091be8757286c9c089ecd
+     DEPENDS ${WXWIDGETS_PKG}
+     CMAKE_ARGS
+         -DCMAKE_CXX_FLAGS="-DwxDEBUG_LEVEL=0"

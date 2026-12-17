@@ -1,0 +1,460 @@
+diff --git a/src/OrcaSlicer.cpp b/src/OrcaSlicer.cpp
+index 582be178..c2000ad3 100644
+--- a/src/OrcaSlicer.cpp
++++ b/src/OrcaSlicer.cpp
+@@ -147,6 +147,7 @@
+ #include "libslic3r/Exception.hpp"
+ #include "libslic3r/GCode/GCodeProcessor.hpp"
+ #include "libslic3r/GCode/GCodeStatistics.hpp"
++#include "libslic3r/PrintDiagnostics.hpp"
+ #include "libslic3r/GCode/ToolOrdering.hpp"
+ #include "libslic3r/ObjectID.hpp"
+ #include "libslic3r/PresetBundle.hpp"
+@@ -1693,6 +1694,8 @@ int CLI::run(int argc, char **argv)
+ 
+     const ConfigOptionBool* export_statistics_option = m_config.option<ConfigOptionBool>("export_statistics");
+     const bool              export_statistics        = export_statistics_option != nullptr && export_statistics_option->value;
++    const ConfigOptionBool* export_diagnostics_option = m_config.option<ConfigOptionBool>("export_diagnostics");
++    const bool              export_diagnostics        = export_diagnostics_option != nullptr && export_diagnostics_option->value;
+ 
+     ConfigOptionBool* avoid_extrusion_cali_region_option = m_config.option<ConfigOptionBool>("avoid_extrusion_cali_region");
+     if (avoid_extrusion_cali_region_option)
+@@ -7329,6 +7332,15 @@ int CLI::run(int argc, char **argv)
+                                             flush_and_exit(CLI_EXPORT_STATISTICS_ERROR);
+                                         }
+                                     }
++                                    if (export_diagnostics && !outfile_dir.empty()) {
++                                        try {
++                                            export_print_diagnostics(*print_fff, print_diagnostics_path(outfile));
++                                        } catch (const std::exception &ex) {
++                                            BOOST_LOG_TRIVIAL(error) << "plate " << index + 1 << ": " << ex.what();
++                                            record_exit_reson(outfile_dir, CLI_EXPORT_STATISTICS_ERROR, index + 1, cli_errors[CLI_EXPORT_STATISTICS_ERROR], sliced_info);
++                                            flush_and_exit(CLI_EXPORT_STATISTICS_ERROR);
++                                        }
++                                    }
+ 
+ 
+                                     //outfile_final = (dynamic_cast<Print*>(print))->print_statistics().finalize_output_path(outfile);
+diff --git a/src/libslic3r/CMakeLists.txt b/src/libslic3r/CMakeLists.txt
+index 10577a68..8c2afcce 100644
+--- a/src/libslic3r/CMakeLists.txt
++++ b/src/libslic3r/CMakeLists.txt
+@@ -453,6 +453,8 @@ set(lisbslic3r_sources
+     PrintConfigCardinality.hpp
+     Print.cpp
+     Print.hpp
++    PrintDiagnostics.cpp
++    PrintDiagnostics.hpp
+     PrintObject.cpp
+     PrintObjectSlice.cpp
+     PrintRegion.cpp
+diff --git a/src/libslic3r/PrintConfig.cpp b/src/libslic3r/PrintConfig.cpp
+index b1b3f6ee..e34fcdda 100644
+--- a/src/libslic3r/PrintConfig.cpp
++++ b/src/libslic3r/PrintConfig.cpp
+@@ -13651,6 +13651,14 @@ CLIMiscConfigDef::CLIMiscConfigDef()
+                      "and per object.");
+     def->set_default_value(new ConfigOptionBool(false));
+ 
++    def = this->add("export_diagnostics", coBool);
++    def->label = L("Export diagnostics");
++    def->tooltip = L("Write geometric diagnostics of each sliced plate as JSON, as plate_N.diagnostics.json next to its G-code "
++                     "in the output directory: per layer islands, floating regions, overhangs with how far they reach past the "
++                     "layer below, bridge spans, features too thin to print, first layer contact and support. Positions are in "
++                     "bed coordinates.");
++    def->set_default_value(new ConfigOptionBool(false));
++
+     def = this->add("debug", coInt);
+     def->label = L("Debug level");
+     def->tooltip = L("Sets debug logging level. 0:fatal, 1:error, 2:warning, 3:info, 4:debug, 5:trace\n");
+diff --git a/src/libslic3r/PrintDiagnostics.cpp b/src/libslic3r/PrintDiagnostics.cpp
+new file mode 100644
+index 00000000..0bcfd19e
+--- /dev/null
++++ b/src/libslic3r/PrintDiagnostics.cpp
+@@ -0,0 +1,356 @@
++#include "PrintDiagnostics.hpp"
++
++#include "BoundingBox.hpp"
++#include "ClipperUtils.hpp"
++#include "Exception.hpp"
++#include "Geometry/ConvexHull.hpp"
++#include "ExPolygon.hpp"
++#include "ExtrusionEntityCollection.hpp"
++#include "I18N.hpp"
++#include "Layer.hpp"
++#include "MinAreaBoundingBox.hpp"
++#include "Model.hpp"
++#include "Print.hpp"
++#include "Surface.hpp"
++#include "format.hpp"
++#include "libslic3r.h"
++#include "libslic3r_version.h"
++
++#include <boost/filesystem/path.hpp>
++#include <boost/nowide/fstream.hpp>
++#include <nlohmann/json.hpp>
++
++#include <algorithm>
++#include <cmath>
++#include <ios>
++#include <string>
++#include <vector>
++
++namespace Slic3r {
++
++namespace {
++
++using json = nlohmann::ordered_json;
++
++// Thresholds below which a region is treated as numerical noise of the clipping, in mm and mm².
++constexpr double MIN_REPORTED_AREA     = 0.05;
++constexpr double SLIVER_HALF_WIDTH     = 0.08; // opening radius: drops slivers narrower than 0.16 mm
++constexpr size_t MAX_LISTED_REGIONS    = 200;  // per object and per kind, the largest are kept
++
++double r3(double v) { return std::round(v * 1000.) / 1000.; }
++double mm2(double scaled_area) { return scaled_area * SCALING_FACTOR * SCALING_FACTOR; }
++
++double area_of(const ExPolygons &expolys)
++{
++    double a = 0.;
++    for (const ExPolygon &e : expolys)
++        a += e.area();
++    return mm2(a);
++}
++
++// Location of a region on the bed, for the first instance of the object.
++json region_json(const ExPolygon &ex, const Point &shift)
++{
++    BoundingBox bb = get_extents(ex);
++    bb.translate(shift);
++    const Point c = ex.contour.centroid() + shift;
++    // The rotated box of the outline's convex hull: same box, and the helper is only robust on convex input.
++    double w = unscale<double>(bb.size().x()), h = unscale<double>(bb.size().y());
++    const Polygon hull = Geometry::convex_hull(ex.contour.points);
++    if (hull.points.size() >= 3) {
++        MinAreaBoundigBox mbb(hull, MinAreaBoundigBox::pcConvex);
++        w = std::abs(unscale<double>(mbb.width()));
++        h = std::abs(unscale<double>(mbb.height()));
++    }
++    return json{{"area", r3(mm2(ex.area()))},
++                {"centroid", {r3(unscale<double>(c.x())), r3(unscale<double>(c.y()))}},
++                {"bbox", {r3(unscale<double>(bb.min.x())), r3(unscale<double>(bb.min.y())),
++                          r3(unscale<double>(bb.max.x())), r3(unscale<double>(bb.max.y()))}},
++                // Sides of the minimum area rotated bounding box: the short one is the feature's width.
++                {"min_width", r3(std::min(w, h))},
++                {"length", r3(std::max(w, h))}};
++}
++
++json layer_ref(const Layer &layer)
++{
++    return json{{"layer", layer.id()}, {"z", r3(layer.print_z)}, {"height", r3(layer.height)}};
++}
++
++json merge(json a, const json &b)
++{
++    for (auto it = b.begin(); it != b.end(); ++it)
++        a[it.key()] = it.value();
++    return a;
++}
++
++// Keeps the largest regions of a list.
++void cap_by_area(json &list)
++{
++    if (list.size() <= MAX_LISTED_REGIONS)
++        return;
++    std::vector<json> v(list.begin(), list.end());
++    std::stable_sort(v.begin(), v.end(), [](const json &l, const json &r) { return l["area"].get<double>() > r["area"].get<double>(); });
++    v.resize(MAX_LISTED_REGIONS);
++    list = json(v);
++}
++
++// The support layer whose top is closest under bottom_z, if any lies within one layer of it.
++const SupportLayer *support_layer_below(const PrintObject &object, double bottom_z, double tolerance)
++{
++    const SupportLayer *best = nullptr;
++    for (const SupportLayer *sl : object.support_layers())
++        if (sl->print_z <= bottom_z + EPSILON && sl->print_z >= bottom_z - tolerance)
++            if (best == nullptr || sl->print_z > best->print_z)
++                best = sl;
++    return best;
++}
++
++// How far past `support` (grown) the region `overhang` reaches: the smallest d for which
++// offset(support, d) covers the overhang, found by bisection.
++double reach_past(const ExPolygons &overhang, const ExPolygons &support, double start)
++{
++    if (overhang.empty())
++        return 0.;
++    if (support.empty())
++        return -1.;
++    double lo = start, hi = std::max(start * 2., 1.);
++    auto covered = [&](double d) { return area_of(diff_ex(overhang, offset_ex(support, float(scaled<double>(d))))) < MIN_REPORTED_AREA; };
++    while (!covered(hi) && hi < 500.)
++        lo = hi, hi *= 2.;
++    for (int i = 0; i < 10; ++i) {
++        const double mid = 0.5 * (lo + hi);
++        (covered(mid) ? hi : lo) = mid;
++    }
++    return hi;
++}
++
++json object_json(const PrintObject &object)
++{
++    const PrintObjectConfig &cfg   = object.config();
++    const Point              shift = object.instances().empty() ? Point(0, 0) : object.instances().front().shift_without_plate_offset();
++    const bool               support_on = cfg.enable_support.value;
++    // Overhang angle in degrees from the horizontal, as the support generator counts it.
++    const int    threshold_deg = cfg.support_threshold_angle.value > 0 ? cfg.support_threshold_angle.value : 45;
++    const double overhang_tan  = 1. / std::tan(threshold_deg * M_PI / 180.);
++
++    json layers = json::array(), floating = json::array(), overhangs = json::array(), bridges = json::array(),
++         lost = json::array();
++    double total_overhang = 0., total_lost = 0., max_reach = 0., max_bridge_span = 0., min_island_area = -1.;
++    json   max_reach_at, max_bridge_at, min_island_at;
++    size_t unsupported_floating = 0;
++
++    for (const Layer *layer : object.layers()) {
++        const Layer      *lower = layer->lower_layer;
++        const SupportLayer *sup   = support_layer_below(object, layer->bottom_z(), layer->height + EPSILON);
++        const ExPolygons empty;
++        const ExPolygons &support_islands = sup != nullptr ? sup->support_islands : empty;
++        json jl = layer_ref(*layer);
++
++        // Islands.
++        json islands = json::array();
++        for (const ExPolygon &island : layer->lslices) {
++            json ji = region_json(island, shift);
++            double supported = 1.;
++            if (lower != nullptr) {
++                const double a = mm2(island.area());
++                supported      = a > 0. ? area_of(intersection_ex(ExPolygons{island}, lower->lslices)) / a : 1.;
++                if (supported < 0.01 && a >= MIN_REPORTED_AREA) {
++                    const bool caught = !support_islands.empty() && !intersection_ex(ExPolygons{island}, support_islands).empty();
++                    floating.push_back(merge(merge(layer_ref(*layer), ji), json{{"caught_by_support", caught}}));
++                    if (!caught)
++                        ++unsupported_floating;
++                }
++            }
++            ji["supported_fraction"] = r3(supported);
++            if (min_island_area < 0. || ji["area"].get<double>() < min_island_area) {
++                min_island_area = ji["area"].get<double>();
++                min_island_at   = merge(layer_ref(*layer), ji);
++            }
++            islands.push_back(std::move(ji));
++        }
++        jl["islands"] = std::move(islands);
++        jl["area"]    = r3(area_of(layer->lslices));
++
++        // Bridges, as the slicer classified them.
++        ExPolygons bridge_areas;
++        for (const LayerRegion *region : layer->regions())
++            for (const Surface &s : region->slices.surfaces)
++                if (s.surface_type == stBottomBridge)
++                    bridge_areas.push_back(s.expolygon);
++        bridge_areas = union_ex(bridge_areas);
++        for (const ExPolygon &b : bridge_areas) {
++            if (mm2(b.area()) < MIN_REPORTED_AREA)
++                continue;
++            json jb = merge(layer_ref(*layer), region_json(b, shift));
++            // A bridge spans the short side of its box: that is the distance it must cross in the air.
++            jb["span"] = jb["min_width"];
++            // How it is held: by the number of separate pieces of the layer below its edge rests on, and how far
++            // its farthest point is from them. Anchored on two or more sides it spans twice that reach; on one side
++            // only it is a cantilever, which droops; resting on nothing it is a floating region, reported above.
++            if (lower != nullptr) {
++                const ExPolygons anchors = intersection_ex(offset_ex(b, float(scaled<double>(0.5))), lower->lslices);
++                const double     reach   = anchors.empty() ? -1. : reach_past(ExPolygons{b}, lower->lslices, 0.);
++                const double     width   = jb["min_width"].get<double>();
++                std::string kind;
++                if (anchors.empty())
++                    kind = "floating";
++                else if (reach <= 0.55 * width)
++                    kind = "anchored_around"; // e.g. the roof of a hole, held all along its outline
++                else if (anchors.size() >= 2)
++                    kind = "bridge";
++                else
++                    kind = "cantilever";
++                jb["anchors"] = anchors.size();
++                jb["reach"]   = r3(reach);
++                jb["kind"]    = kind;
++                jb["anchored_both_sides"] = kind == "bridge" || kind == "anchored_around";
++                jb["span"]    = r3(kind == "cantilever" ? reach : 2. * reach);
++            }
++            if (jb["span"].get<double>() > max_bridge_span) {
++                max_bridge_span = jb["span"].get<double>();
++                max_bridge_at   = jb;
++            }
++            bridges.push_back(std::move(jb));
++        }
++        jl["bridge_area"] = r3(area_of(bridge_areas));
++
++        // Overhangs: what reaches past the layer below by more than the overhang angle allows, bridges aside.
++        double layer_overhang = 0.;
++        if (lower != nullptr) {
++            const double allowed = layer->height * overhang_tan;
++            ExPolygons   ov      = diff_ex(layer->lslices, offset_ex(lower->lslices, float(scaled<double>(allowed))));
++            if (!bridge_areas.empty())
++                ov = diff_ex(ov, offset_ex(bridge_areas, float(scaled<double>(0.1))));
++            ov = opening_ex(ov, float(scaled<double>(SLIVER_HALF_WIDTH)));
++            for (const ExPolygon &o : ov) {
++                const double a = mm2(o.area());
++                if (a < MIN_REPORTED_AREA)
++                    continue;
++                layer_overhang += a;
++                json jo = merge(layer_ref(*layer), region_json(o, shift));
++                // How far the region sticks out past the edge of the layer below.
++                const double reach = reach_past(ExPolygons{o}, lower->lslices, allowed);
++                jo["reach"]       = r3(reach);
++                jo["support_covered_fraction"] =
++                    support_islands.empty() ? 0. : r3(area_of(intersection_ex(ExPolygons{o}, support_islands)) / a);
++                if (reach > max_reach) {
++                    max_reach    = reach;
++                    max_reach_at = jo;
++                }
++                overhangs.push_back(std::move(jo));
++            }
++        }
++        total_overhang += layer_overhang;
++        jl["overhang_area"] = r3(layer_overhang);
++
++        // Lost features: cross section that neither a wall, an infill area nor any extrusion covers.
++        Polygons covered;
++        for (const LayerRegion *region : layer->regions()) {
++            region->perimeters.polygons_covered_by_width(covered, float(scaled<double>(0.01)));
++            region->thin_fills.polygons_covered_by_width(covered, float(scaled<double>(0.01)));
++            region->fills.polygons_covered_by_width(covered, float(scaled<double>(0.01)));
++            polygons_append(covered, to_polygons(region->fill_expolygons));
++        }
++        ExPolygons missing = opening_ex(diff_ex(layer->lslices, union_(covered)), float(scaled<double>(SLIVER_HALF_WIDTH)));
++        double     layer_lost = 0.;
++        for (const ExPolygon &m : missing) {
++            const double a = mm2(m.area());
++            if (a < MIN_REPORTED_AREA)
++                continue;
++            layer_lost += a;
++            json jm = merge(layer_ref(*layer), region_json(m, shift));
++            // A whole island left without any extrusion disappears from the print.
++            bool whole_island = false;
++            for (const ExPolygon &island : layer->lslices)
++                if (std::abs(island.area() - m.area()) < 0.05 * island.area() && !intersection_ex(ExPolygons{island}, ExPolygons{m}).empty())
++                    whole_island = true;
++            jm["whole_island"] = whole_island;
++            lost.push_back(std::move(jm));
++        }
++        total_lost += layer_lost;
++        jl["lost_area"] = r3(layer_lost);
++
++        if (sup != nullptr)
++            jl["support_area_below"] = r3(area_of(sup->support_islands));
++        layers.push_back(std::move(jl));
++    }
++
++    cap_by_area(floating);
++    cap_by_area(overhangs);
++    cap_by_area(bridges);
++    cap_by_area(lost);
++
++    json first_layer;
++    if (!object.layers().empty()) {
++        const Layer *l0 = object.layers().front();
++        BoundingBox  bb = get_extents(l0->lslices);
++        bb.translate(shift);
++        first_layer = json{{"contact_area", r3(area_of(l0->lslices))},
++                           {"island_count", l0->lslices.size()},
++                           {"bbox", {r3(unscale<double>(bb.min.x())), r3(unscale<double>(bb.min.y())),
++                                     r3(unscale<double>(bb.max.x())), r3(unscale<double>(bb.max.y()))}}};
++    }
++    double support_volume_proxy = 0.;
++    for (const SupportLayer *sl : object.support_layers())
++        support_volume_proxy += area_of(sl->support_islands) * sl->height;
++
++    return json{
++        {"name", object.model_object() != nullptr ? object.model_object()->name : std::string()},
++        {"instances", object.instances().size()},
++        {"height", object.layers().empty() ? 0. : r3(object.layers().back()->print_z)},
++        {"layer_count", object.layers().size()},
++        {"support_enabled", support_on},
++        {"support_layer_count", object.support_layers().size()},
++        {"support_footprint_volume", r3(support_volume_proxy)},
++        {"overhang_threshold_deg", threshold_deg},
++        {"first_layer", first_layer},
++        {"summary",
++         {{"floating_regions", floating.size()},
++          {"floating_regions_without_support", unsupported_floating},
++          {"overhang_area_total", r3(total_overhang)},
++          {"overhang_max_reach", r3(max_reach)},
++          {"overhang_max_reach_at", max_reach_at},
++          {"bridge_count", bridges.size()},
++          {"bridge_max_span", r3(max_bridge_span)},
++          {"bridge_max_span_at", max_bridge_at},
++          {"lost_area_total", r3(total_lost)},
++          {"lost_regions", lost.size()},
++          {"min_island_area", r3(std::max(0., min_island_area))},
++          {"min_island_at", min_island_at}}},
++        {"floating_regions", floating},
++        {"overhangs", overhangs},
++        {"bridges", bridges},
++        {"lost_features", lost},
++        {"layers", layers}};
++}
++
++} // namespace
++
++std::string print_diagnostics_json(const Print &print)
++{
++    json objects = json::array();
++    for (const PrintObject *object : print.objects())
++        objects.push_back(object_json(*object));
++    json root{{"version", 1},
++              {"generator", std::string(SLIC3R_APP_NAME) + " " + SoftFever_VERSION + " (diagnostics)"},
++              {"units", {{"length", "mm"}, {"area", "mm2"}}},
++              {"coordinates", "bed, first instance of each object"},
++              {"objects", objects}};
++    return root.dump(1, '\t');
++}
++
++std::string print_diagnostics_path(const std::string &gcode_path)
++{
++    return boost::filesystem::path(gcode_path).replace_extension(".diagnostics.json").string();
++}
++
++void export_print_diagnostics(const Print &print, const std::string &path)
++{
++    boost::nowide::ofstream file(path, std::ios::out | std::ios::binary | std::ios::trunc);
++    file << print_diagnostics_json(print);
++    file.close();
++    if (file.fail())
++        throw ExportError(format(_u8L("Failed to write the slicing diagnostics to %1%."), path));
++}
++
++} // namespace Slic3r
+diff --git a/src/libslic3r/PrintDiagnostics.hpp b/src/libslic3r/PrintDiagnostics.hpp
+new file mode 100644
+index 00000000..2deb3d3b
+--- /dev/null
++++ b/src/libslic3r/PrintDiagnostics.hpp
+@@ -0,0 +1,23 @@
++#pragma once
++
++#include <string>
++
++namespace Slic3r {
++
++class Print;
++
++// Geometric diagnostics of a sliced plate as JSON, for scripted pre-print checks (AI agents, CI).
++// Per object it reports, in bed coordinates of the first instance and millimeters:
++//  - every layer's islands (area, bounding box, centroid, fraction resting on the layer below),
++//  - floating regions (islands that start in mid air) and whether support material catches them,
++//  - overhang regions steeper than the overhang angle, with how far they reach past the layer below,
++//  - bridge surfaces with their span,
++//  - lost features: parts of the sliced cross section that no extrusion covers (too thin to print),
++//  - first layer contact, support volume per layer.
++std::string print_diagnostics_json(const Print &print);
++// Where the diagnostics of the G-code at gcode_path are written: plate_N.diagnostics.json.
++std::string print_diagnostics_path(const std::string &gcode_path);
++// Throws ExportError when the file cannot be written.
++void export_print_diagnostics(const Print &print, const std::string &path);
++
++} // namespace Slic3r

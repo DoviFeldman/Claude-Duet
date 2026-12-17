@@ -1,0 +1,6 @@
+*.printcheck/
+__pycache__/
+orca-custom.tar.gz
+config.local.json
+tests/models/*.stl
+result.json
