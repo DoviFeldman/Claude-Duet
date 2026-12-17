@@ -144,7 +144,9 @@
     if (allMatch(qt, toks, fuzzy)) {
       // the words in a row ("The Art Institute of Chicago") beat the same words scattered
       var padded = " " + nn + " ";
-      return padded.indexOf(" " + qn + " ") >= 0 || (qfull && padded.indexOf(" " + qfull + " ") >= 0) ? 1.5 : 2;
+      // ... and fewer extra words first ("The Art Institute of Chicago" before "School of the Art Institute ...")
+      var more = Math.min(9, Math.max(0, nn.replace(/^the /, "").split(" ").length - qt.length)) * 0.01;
+      return (padded.indexOf(" " + qn + " ") >= 0 || (qfull && padded.indexOf(" " + qfull + " ") >= 0) ? 1.5 : 2) + more;
     }
     if (extra && allMatch(qt, toks.concat(extra), fuzzy)) return 3;
     return -1;

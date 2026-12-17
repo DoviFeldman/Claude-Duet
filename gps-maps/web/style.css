@@ -90,7 +90,8 @@ body.sheet-open #fabs { bottom: calc(var(--sheet-h, 180px) + 16px); }
 .dialog-card h3 { margin: 4px 0 12px; font-weight: 500; }
 .dialog-card label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 10px; }
 .dialog-card input, .dialog-card select { display: block; width: 100%; margin-top: 4px; padding: 8px; font-size: 15px; border: 1px solid #dadce0; border-radius: 6px; background: #fff; }
-.dialog-actions { display: flex; justify-content: flex-end; margin-top: 8px; }
+.dialog-actions { display: flex; justify-content: flex-end; margin: 8px -20px -16px; padding: 8px 20px 16px;
+  position: -webkit-sticky; position: sticky; bottom: -16px; background: inherit; }
 .dialog-actions .btn { margin-left: 8px; }
 
 .toast { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(100px + var(--safe-bottom)); background: #323232; color: #fff; padding: 10px 16px; border-radius: 6px; font-size: 14px; z-index: 30; max-width: 90vw; text-align: center; }
