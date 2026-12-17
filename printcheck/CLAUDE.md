@@ -40,9 +40,9 @@ Defaults live in `config.json` (`defaults`); put the user's real setup in `confi
 
 | Source | Checks |
 |---|---|
-| Mesh (trimesh) | open/non-manifold edges, inverted normals, units (cm/inch mistakes), bed/height fit, wall thickness by ray casting with thin-spot locations, tall/narrow topple ratio, separate bodies |
+| Mesh (trimesh) | open/non-manifold edges, inverted normals, units (cm/inch mistakes), bed/height fit, wall thickness by ray casting with thin-spot locations, tall/narrow topple ratio, separate bodies, **members poking through a flat plate** (a strut/peg/ball that comes out the other face, or a bump on a face that must sit flat; `pokes_through_plate.png` circles it), flat bottom lifted off the bed |
 | OrcaSlicer result.json/log | slicing errors, slicer warnings (floating regions, etc.), tree support lost branches |
-| `plate_1.diagnostics.json` (patched Orca) | floating regions (where, and whether support catches them), overhangs and how far they reach past the layer below, bridge spans, cross sections with no extrusion (features too thin to exist in the print), fragile slender islands, first-layer contact area |
+| `plate_1.diagnostics.json` (patched Orca) | **connected pieces**: every part of the print that never joins the main piece (volume, where it starts, gap to the main part; `pieces.png` shows it in red), near misses between pieces (< 1 mm apart but not joined), floating regions with the gap to the model below (where, and whether support catches them), overhangs and how far they reach past the layer below, bridge spans, cross sections with no extrusion (features too thin to exist in the print), fragile slender islands, first-layer contact area |
 | G-code | extrusion outside the bed, sustained volumetric flow over the filament limit, nozzle temps out of range, warp-prone material without brim |
 | statistics.json | print time, filament per feature, support-to-model ratio, cooling slowdown layers |
 
@@ -50,6 +50,17 @@ Severity: BLOCKER (will fail / missing geometry) > ERROR (very likely visible de
 Exit code: 3 = DO NOT PRINT, 2 = FIX RECOMMENDED, 0 otherwise.
 
 Thresholds are in `config.json` → `thresholds` (mm / mm²).
+
+## Reading the "doesn't fit together" findings
+
+- `piece_not_attached` (BLOCKER): a piece starts in mid-air and never joins the rest, e.g. a lattice
+  modelled next to the bracket instead of into it. Supports would only hold it until it falls off.
+- `separate_piece`: a piece stands on the bed but never joins the main part (fine if you meant two parts).
+- `near_miss`: two pieces pass within 1 mm of each other without merging. Make them overlap by 1 mm or more.
+- `pokes_through_plate` (ERROR): something sticks out a few mm on the far face of a plate and continues
+  behind it, e.g. a support strut whose end comes through the phone face, or a dome on a wall-mount back.
+  It is tuned for low, round caps; tall ribs, hooks and lips on a face are treated as designed.
+- Always look at `pieces.png` / `pokes_through_plate.png` when they exist: they make these obvious.
 
 ## Things printcheck cannot know
 

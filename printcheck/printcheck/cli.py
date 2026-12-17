@@ -129,6 +129,20 @@ def check_all(m, sl, g, stats, diag, opts):
         if m.get("height_to_base_ratio", 0) > 8:
             F.add("WARN", "topple", f"tall and narrow: height/sqrt(base area) = {m['height_to_base_ratio']}",
                   "Add a brim (brim_width 5-8 mm), re-orient, or widen the base.")
+        for pt in (m.get("plates") or {}).get("pass_through", []):
+            F.add("ERROR", "pokes_through_plate",
+                  f"something comes through a flat plate ({pt['plate_thickness']} mm thick, {pt['plate_area']:.0f} mm² face, facing "
+                  f"{pt['plate_normal']}) and sticks out {pt['sticks_out']} mm on the other face at {pt['at']} (model coordinates); "
+                  f"{pt['member_length_behind']} mm of it is on the far side. A strut/peg/ball that should end at the plate "
+                  f"(or a bump on a face that must sit flat, like a wall-mount back).",
+                  "Shorten or trim the member so it ends flush with the plate (difference it with the plate's outer half-space), "
+                  "or move it. If the bump is intentional, say so to the user.", at=pt["at"], normal=pt["plate_normal"])
+        lb = (m.get("plates") or {}).get("lifted_base")
+        if lb:
+            F.add("BLOCKER", "lifted_base",
+                  f"the flat bottom ({lb['base_area']} mm²) sits {lb['lift']} mm above the lowest point; only {lb['touching_area']} mm² "
+                  f"touches the bed (lowest stuff around {lb['culprit_at']})",
+                  "Trim whatever hangs below the base, or move the part so the big flat face is on the bed.")
         if (m.get("bodies") or 1) > 1:
             F.add("INFO", "bodies", f"mesh contains {m['bodies']} separate bodies", "Intended? Overlapping bodies should be unioned.")
 
@@ -155,11 +169,67 @@ def check_all(m, sl, g, stats, diag, opts):
     for obj in (diag or {}).get("objects", []):
         s = obj["summary"]
         name = obj["name"]
-        for fr in obj["floating_regions"]:
-            if not fr["caught_by_support"]:
-                F.add("BLOCKER", "floating_region",
-                      f"[{name}] region of {fr['area']} mm² starts in mid-air at z={fr['z']} (centroid {fr['centroid']}) with nothing under it",
-                      "Enable supports, re-orient, or add a support/chamfer under it.", z=fr["z"], bbox=fr["bbox"])
+        comps = obj.get("components") or []
+        main_vol = comps[0]["volume"] if comps else 0
+        total_vol = sum(c["volume"] for c in comps) or 1
+        reported = set()
+        for c in comps[1:]:
+            if c["volume"] < max(2.0, 0.002 * main_vol):
+                continue
+            pct = 100 * c["volume"] / total_vol
+            gap = c.get("gap_to_main")
+            where = f"bbox {c['bbox']}"
+            if gap is not None:
+                near = (f"closest point to the main part is {gap} mm away at {c['gap_at']}"
+                        + (" - it almost touches, so it was surely meant to join" if gap < 1.0 else ""))
+            else:
+                near = "it is nowhere near the main part"
+            box = [c["bbox"][0], c["bbox"][1], c["bbox"][3], c["bbox"][4]]
+            if not c["on_bed"]:
+                reported.add(c["id"])
+                F.add("BLOCKER", "piece_not_attached",
+                      f"[{name}] piece #{c['id']} ({c['volume']:.0f} mm³, {pct:.0f}% of the part) never connects to the rest of the "
+                      f"model: it starts in mid-air at z={c['z_min']} and is not joined to anything up to z={c['z_max']}; {near}. "
+                      f"Supports would only hold it in place - it would come off as a loose piece. ({where})",
+                      "Extend/move it until it overlaps the main body by >= 1 mm (union, not just touching), or add a connecting member.",
+                      z=c["z_min"], bbox=box)
+            else:
+                F.add("ERROR" if gap is not None and gap < 2.0 else "WARN", "separate_piece",
+                      f"[{name}] piece #{c['id']} ({c['volume']:.0f} mm³, {pct:.0f}% of the part) stands on the bed but never joins the "
+                      f"main part; {near}. It will print as a loose separate piece. ({where})",
+                      "If it should be one part, make them overlap by >= 1 mm. If separate parts are intended, ignore.",
+                      z=c["z_min"], bbox=box)
+        nm = [n for n in obj.get("near_misses", []) if len(set(n["components"])) > 1]
+        if nm:
+            worst = min(nm, key=lambda n: n["gap"])
+            F.add("WARN", "near_miss",
+                  f"[{name}] separate pieces pass within {worst['gap']} mm of each other without joining on {len(nm)} "
+                  f"layer(s) (first at z={nm[0]['z']}, {nm[0]['at']}; closest at z={worst['z']}, {worst['at']}). "
+                  f"They will not be fused (or only barely).",
+                  "Overlap them by >= 1 mm if they should be one part.",
+                  z=worst["z"], bbox=[worst["at"][0] - 3, worst["at"][1] - 3, worst["at"][0] + 3, worst["at"][1] + 3])
+        loose = [fr for fr in obj["floating_regions"] if not fr["caught_by_support"] and fr.get("component") in reported]
+        free = [fr for fr in obj["floating_regions"] if not fr["caught_by_support"] and fr not in loose]
+        big = sorted([fr for fr in free if fr["area"] >= 2.0], key=lambda fr: -fr["area"])
+        specks = [fr for fr in free if fr["area"] < 2.0]
+        for fr in big[:5]:
+            gb = fr.get("gap_below")
+            F.add("BLOCKER", "floating_region",
+                  f"[{name}] region of {fr['area']} mm² starts in mid-air at z={fr['z']} (centroid {fr['centroid']}) with nothing under it"
+                  + (f"; the nearest model below is {gb} mm down" + (" - it was probably meant to sit on it" if gb <= 1.0 else "")
+                     if gb is not None else ""),
+                  "Enable supports, re-orient, or add a support/chamfer under it.", z=fr["z"], bbox=fr["bbox"])
+        if len(big) > 5:
+            F.add("BLOCKER", "floating_region", f"[{name}] {len(big) - 5} more mid-air regions >= 2 mm² "
+                  f"(z {min(f['z'] for f in big[5:])}-{max(f['z'] for f in big[5:])})", "See plate_1.diagnostics.json → floating_regions.")
+        if specks:
+            zs = sorted({f["z"] for f in specks})
+            w = max(specks, key=lambda f: f["area"])
+            F.add("WARN", "floating_specks",
+                  f"[{name}] {len(specks)} tiny mid-air specks (< 2 mm² each, total {sum(f['area'] for f in specks):.1f} mm²) on "
+                  f"{len(zs)} layers (z {zs[0]}-{zs[-1]}): the nozzle will drop blobs/strings there. Usually the tips of slanted "
+                  f"thin struts or mesh noise; largest {w['area']} mm² at z={w['z']} {w['centroid']}.",
+                  "Thicken or re-angle the thin members (>= 45° from horizontal), or enable supports.", z=w["z"], bbox=w["bbox"])
         whole = [l for l in obj["lost_features"] if l["whole_island"]]
         partial = [l for l in obj["lost_features"] if not l["whole_island"]]
         if whole:
@@ -299,14 +369,34 @@ def check_all(m, sl, g, stats, diag, opts):
     return F
 
 
-def render_findings(F, g, outdir, diag):
+def render_findings(F, g, outdir, diag, model=None):
     imgs = []
+    pokes = [f for f in F if f["code"] == "pokes_through_plate"]
+    if pokes and model is not None:
+        p = outdir / "pokes_through_plate.png"
+        try:
+            render.mesh_marks_png(model, [{"at": f["at"], "normal": f["normal"], "label": f"#{i+1}"} for i, f in enumerate(pokes)],
+                                  p, title="ERROR pokes_through_plate (model coordinates)")
+            imgs.append(str(p))
+        except Exception as ex:
+            print(f"[printcheck] mesh render failed: {ex}")
     if not g or not g["layers"]:
         return imgs
     marks3d = []
-    done = set()
+    done = {(None, "piece_not_attached"), (None, "separate_piece")}
+    for obj in (diag or {}).get("objects", []):
+        if any(f["code"] in ("piece_not_attached", "separate_piece") for f in F):
+            p = outdir / "pieces.png"
+            try:
+                render.pieces_png(g["layers"], obj, p, title="red = pieces that never connect to the main (grey) part")
+                imgs.append(str(p))
+            except Exception as ex:
+                print(f"[printcheck] pieces render failed: {ex}")
+            break
     for f in F:
         if "z" in f and "bbox" in f and f["severity"] in ("BLOCKER", "ERROR", "WARN"):
+            if f["code"] in ("piece_not_attached", "separate_piece"):
+                continue  # shown in pieces.png
             gi = nearest_gcode_layer(g["layers"], f["z"])
             if gi is None or (gi, f["code"]) in done or len(imgs) >= 10:
                 continue
@@ -455,7 +545,7 @@ def main(argv=None):
     opts = {**{"overhang_reach_warn": 1.0, "overhang_reach_error": 3.0, "bridge_warn": 15.0, "bridge_error": 35.0,
                "fragile_island_area": 4.0}, **cfg.get("thresholds", {})}
     F = check_all(m, sl, g, stats, diag, opts)
-    imgs = [] if a.no_render else render_findings(F, g, outdir, diag)
+    imgs = [] if a.no_render else render_findings(F, g, outdir, diag, model)
     ctx = {"model": str(model), "orca": orca, "presets": {"machine": machine, "process": process, "filament": filament},
            "overrides": overrides, "diag": diag is not None, "stats": stats, "mesh": m,
            "slice_seconds": sl["seconds"], "gcode_summary": {k: v for k, v in (g or {}).items() if k not in ("layers", "config")}}

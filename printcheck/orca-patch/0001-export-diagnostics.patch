@@ -69,10 +69,10 @@ index b1b3f6ee..e34fcdda 100644
      def->tooltip = L("Sets debug logging level. 0:fatal, 1:error, 2:warning, 3:info, 4:debug, 5:trace\n");
 diff --git a/src/libslic3r/PrintDiagnostics.cpp b/src/libslic3r/PrintDiagnostics.cpp
 new file mode 100644
-index 00000000..0bcfd19e
+index 00000000..fe5a46dd
 --- /dev/null
 +++ b/src/libslic3r/PrintDiagnostics.cpp
-@@ -0,0 +1,356 @@
+@@ -0,0 +1,552 @@
 +#include "PrintDiagnostics.hpp"
 +
 +#include "BoundingBox.hpp"
@@ -96,6 +96,8 @@ index 00000000..0bcfd19e
 +#include <nlohmann/json.hpp>
 +
 +#include <algorithm>
++#include <limits>
++#include <map>
 +#include <cmath>
 +#include <ios>
 +#include <string>
@@ -199,6 +201,193 @@ index 00000000..0bcfd19e
 +    return hi;
 +}
 +
++
++// Up to max_points points spread over the outline and holes of a region, for distance estimates.
++Points sample_points(const ExPolygon &ex, size_t max_points = 64)
++{
++    Points all = to_points(ex);
++    if (all.size() <= max_points)
++        return all;
++    Points out;
++    const double step = double(all.size()) / double(max_points);
++    for (size_t i = 0; i < max_points; ++i)
++        out.push_back(all[size_t(i * step)]);
++    return out;
++}
++
++// Smallest distance between two point sets, in mm, with the closest point of `a`.
++double min_distance(const Points &a, const Points &b, Point *at = nullptr)
++{
++    double best = std::numeric_limits<double>::max();
++    for (const Point &p : a)
++        for (const Point &q : b) {
++            const double d = (p - q).cast<double>().squaredNorm();
++            if (d < best) {
++                best = d;
++                if (at != nullptr)
++                    *at = p;
++            }
++        }
++    return unscale<double>(std::sqrt(best));
++}
++
++double bbox_distance(const BoundingBox &a, const BoundingBox &b)
++{
++    const double dx = std::max<double>({0., double(b.min.x() - a.max.x()), double(a.min.x() - b.max.x())});
++    const double dy = std::max<double>({0., double(b.min.y() - a.max.y()), double(a.min.y() - b.max.y())});
++    return unscale<double>(std::hypot(dx, dy));
++}
++
++struct UnionFind
++{
++    std::vector<size_t> parent;
++    explicit UnionFind(size_t n) : parent(n) { for (size_t i = 0; i < n; ++i) parent[i] = i; }
++    size_t find(size_t i) { while (parent[i] != i) i = parent[i] = parent[parent[i]]; return i; }
++    void   unite(size_t a, size_t b) { parent[find(a)] = find(b); }
++};
++
++constexpr double NEAR_MISS_GAP = 1.0; // mm: islands closer than this without touching look meant to join
++
++// Which islands of the object are connected through the layers: pieces of the model that never touch each
++// other, how far each piece is from the main (largest) one, and places where separate islands of one layer
++// come within NEAR_MISS_GAP of each other without touching.
++struct Connectivity
++{
++    std::vector<size_t> first;     // index of each layer's first island
++    std::vector<size_t> component; // component (0 = main) of every island
++    json                components = json::array();
++    json                near_misses = json::array();
++    size_t              near_miss_layers = 0;
++};
++
++Connectivity connectivity(const PrintObject &object, const Point &shift)
++{
++    Connectivity c;
++    const auto &layers = object.layers();
++    size_t      n      = 0;
++    for (const Layer *l : layers) {
++        c.first.push_back(n);
++        n += l->lslices.size();
++    }
++    UnionFind uf(n);
++    std::vector<BoundingBox> bbs(n);
++    for (size_t li = 0; li < layers.size(); ++li)
++        for (size_t k = 0; k < layers[li]->lslices.size(); ++k)
++            bbs[c.first[li] + k] = get_extents(layers[li]->lslices[k]);
++    for (size_t li = 1; li < layers.size(); ++li) {
++        const Layer *l = layers[li], *lo = layers[li - 1];
++        for (size_t k = 0; k < l->lslices.size(); ++k)
++            for (size_t j = 0; j < lo->lslices.size(); ++j)
++                if (bbs[c.first[li] + k].overlap(bbs[c.first[li - 1] + j]) &&
++                    !intersection_ex(ExPolygons{l->lslices[k]}, ExPolygons{lo->lslices[j]}).empty())
++                    uf.unite(c.first[li] + k, c.first[li - 1] + j);
++    }
++
++    // Volume, extent and height range of each root; the largest becomes component 0.
++    struct Piece { double volume = 0; BoundingBox bb; double zmin = 1e9, zmax = -1e9; bool on_bed = false; size_t islands = 0; };
++    std::map<size_t, Piece> pieces;
++    for (size_t li = 0; li < layers.size(); ++li)
++        for (size_t k = 0; k < layers[li]->lslices.size(); ++k) {
++            Piece &p = pieces[uf.find(c.first[li] + k)];
++            p.volume += mm2(layers[li]->lslices[k].area()) * layers[li]->height;
++            p.bb.merge(bbs[c.first[li] + k]);
++            p.zmin = std::min(p.zmin, layers[li]->bottom_z());
++            p.zmax = std::max(p.zmax, layers[li]->print_z);
++            p.on_bed |= li == 0;
++            ++p.islands;
++        }
++    std::vector<std::pair<size_t, Piece>> order(pieces.begin(), pieces.end());
++    std::stable_sort(order.begin(), order.end(), [](const auto &a, const auto &b) { return a.second.volume > b.second.volume; });
++    std::map<size_t, size_t> id_of;
++    for (size_t i = 0; i < order.size(); ++i)
++        id_of[order[i].first] = i;
++    c.component.resize(n);
++    for (size_t i = 0; i < n; ++i)
++        c.component[i] = id_of[uf.find(i)];
++
++    // Distance from each other piece to the main one: between outlines of layers at most 20 mm apart in Z.
++    for (size_t ci = 0; ci < order.size(); ++ci) {
++        const Piece &p = order[ci].second;
++        json jc{{"id", ci}, {"volume", r3(p.volume)}, {"on_bed", p.on_bed}, {"z_min", r3(p.zmin)}, {"z_max", r3(p.zmax)}};
++        BoundingBox bb = p.bb;
++        bb.translate(shift);
++        jc["bbox"] = {r3(unscale<double>(bb.min.x())), r3(unscale<double>(bb.min.y())), r3(p.zmin),
++                      r3(unscale<double>(bb.max.x())), r3(unscale<double>(bb.max.y())), r3(p.zmax)};
++        if (ci > 0) {
++            double best = std::numeric_limits<double>::max();
++            Point  at(0, 0);
++            double at_z = 0.;
++            for (size_t li = 0; li < layers.size(); ++li) {
++                for (size_t k = 0; k < layers[li]->lslices.size(); ++k) {
++                    if (c.component[c.first[li] + k] != ci)
++                        continue;
++                    const Points pa = sample_points(layers[li]->lslices[k]);
++                    for (size_t lj = 0; lj < layers.size(); ++lj) {
++                        const double dz = std::abs(layers[lj]->print_z - layers[li]->print_z);
++                        if (dz > 20. || dz >= best)
++                            continue;
++                        for (size_t m = 0; m < layers[lj]->lslices.size(); ++m) {
++                            if (c.component[c.first[lj] + m] != 0)
++                                continue;
++                            const double bd = bbox_distance(bbs[c.first[li] + k], bbs[c.first[lj] + m]);
++                            if (std::hypot(bd, dz) >= best)
++                                continue;
++                            Point        q;
++                            const double dxy = min_distance(pa, sample_points(layers[lj]->lslices[m]), &q);
++                            const double d   = std::hypot(dxy, dz);
++                            if (d < best) {
++                                best = d;
++                                at   = q + shift;
++                                at_z = layers[li]->print_z;
++                            }
++                        }
++                    }
++                }
++            }
++            jc["gap_to_main"] = best == std::numeric_limits<double>::max() ? json(nullptr) : json(r3(best));
++            jc["gap_at"]      = {r3(unscale<double>(at.x())), r3(unscale<double>(at.y())), r3(at_z)};
++        }
++        c.components.push_back(std::move(jc));
++    }
++
++    // Near misses inside each layer, between islands of different pieces.
++    for (size_t li = 0; li < layers.size(); ++li) {
++        const ExPolygons &isl = layers[li]->lslices;
++        bool              hit = false;
++        for (size_t a = 0; a < isl.size(); ++a)
++            for (size_t b = a + 1; b < isl.size(); ++b) {
++                // Only gaps between different pieces: within one piece, close islands are just its own shape.
++                if (c.component[c.first[li] + a] == c.component[c.first[li] + b] ||
++                    bbox_distance(bbs[c.first[li] + a], bbs[c.first[li] + b]) >= NEAR_MISS_GAP)
++                    continue;
++                Point        at;
++                const double d = min_distance(sample_points(isl[a], 256), sample_points(isl[b], 256), &at);
++                if (d < NEAR_MISS_GAP) {
++                    hit = true;
++                    if (c.near_misses.size() < MAX_LISTED_REGIONS) {
++                        at += shift;
++                        c.near_misses.push_back(json{{"layer", li}, {"z", r3(layers[li]->print_z)}, {"gap", r3(d)},
++                                                     {"at", {r3(unscale<double>(at.x())), r3(unscale<double>(at.y()))}},
++                                                     {"components", {c.component[c.first[li] + a], c.component[c.first[li] + b]}}});
++                    }
++                }
++            }
++        c.near_miss_layers += hit;
++    }
++    return c;
++}
++
++// How far below a floating island the nearest material is (anything of the object under its footprint).
++double gap_below(const Layer &layer, const ExPolygon &island)
++{
++    const BoundingBox bb = get_extents(island);
++    for (const Layer *l = layer.lower_layer; l != nullptr; l = l->lower_layer)
++        for (const ExPolygon &e : l->lslices)
++            if (get_extents(e).overlap(bb) && !intersection_ex(ExPolygons{island}, ExPolygons{e}).empty())
++                return layer.bottom_z() - l->print_z;
++    return layer.bottom_z(); // nothing under it all the way down to the bed
++}
++
 +json object_json(const PrintObject &object)
 +{
 +    const PrintObjectConfig &cfg   = object.config();
@@ -213,6 +402,7 @@ index 00000000..0bcfd19e
 +    double total_overhang = 0., total_lost = 0., max_reach = 0., max_bridge_span = 0., min_island_area = -1.;
 +    json   max_reach_at, max_bridge_at, min_island_at;
 +    size_t unsupported_floating = 0;
++    const Connectivity conn = connectivity(object, shift);
 +
 +    for (const Layer *layer : object.layers()) {
 +        const Layer      *lower = layer->lower_layer;
@@ -223,15 +413,18 @@ index 00000000..0bcfd19e
 +
 +        // Islands.
 +        json islands = json::array();
-+        for (const ExPolygon &island : layer->lslices) {
++        for (size_t island_idx = 0; island_idx < layer->lslices.size(); ++island_idx) {
++            const ExPolygon &island = layer->lslices[island_idx];
 +            json ji = region_json(island, shift);
++            ji["component"] = conn.component[conn.first[layer->id() - object.layers().front()->id()] + island_idx];
 +            double supported = 1.;
 +            if (lower != nullptr) {
 +                const double a = mm2(island.area());
 +                supported      = a > 0. ? area_of(intersection_ex(ExPolygons{island}, lower->lslices)) / a : 1.;
 +                if (supported < 0.01 && a >= MIN_REPORTED_AREA) {
 +                    const bool caught = !support_islands.empty() && !intersection_ex(ExPolygons{island}, support_islands).empty();
-+                    floating.push_back(merge(merge(layer_ref(*layer), ji), json{{"caught_by_support", caught}}));
++                    floating.push_back(merge(merge(layer_ref(*layer), ji),
++                                             json{{"caught_by_support", caught}, {"gap_below", r3(gap_below(*layer, island))}}));
 +                    if (!caught)
 +                        ++unsupported_floating;
 +                }
@@ -392,6 +585,9 @@ index 00000000..0bcfd19e
 +          {"lost_regions", lost.size()},
 +          {"min_island_area", r3(std::max(0., min_island_area))},
 +          {"min_island_at", min_island_at}}},
++        {"components", conn.components},
++        {"near_misses", conn.near_misses},
++        {"near_miss_layers", conn.near_miss_layers},
 +        {"floating_regions", floating},
 +        {"overhangs", overhangs},
 +        {"bridges", bridges},
