@@ -19,8 +19,23 @@ The self-hosted GraphHopper server below is optional now; use it for other regio
 ## 0. Online version (GitHub Pages, no server)
 
 Open the Pages URL of this repo (`https://<owner>.github.io/<repo>/`), allow location, search
-for a place, tap **Directions**. Test links: `…/#route=41.9088,-87.6776;41.7943,-87.5966;quiet`
+for a place, tap **Directions**, then **Start**. Test links: `…/#route=41.9088,-87.6776;41.7943,-87.5966;quiet`
 opens a route between two `lat,lon` points (mode: `quiet`, `fastest` or `bike`).
+
+* **Search** only returns places inside the Chicago routing area and lists them nearest
+  first with the distance from you, so "Walgreens" or "Starbucks" shows the closest branches.
+  Suggestions appear as you type (Photon); Nominatim is only asked when you press Enter.
+* **Navigation** (after Start): the map follows you with the direction of travel up (compass
+  button: north up), the banner shows the next turn and the distance to it, the bottom bar the
+  time, distance and arrival time left. The part already travelled turns grey. More than ~35 m
+  off the route for a few seconds gives a new route; arrival ends navigation. Pan the map to look
+  around, **Re-center** to follow again. The screen is kept on while navigating, because
+  browsers stop location updates when the screen is off.
+* **Location** is stopped while the page is hidden (battery). When you come back, the last known
+  position shows at once (grey) and a fresh fix replaces it, usually within a second or two.
+* **Install**: menu → *Install app / Add to Home Screen* (Android/Chrome shows the install
+  prompt; on iPhone it explains Share → Add to Home Screen). Installed, the app shell and road
+  graph start from the service worker cache and work offline; map tiles you viewed are cached.
 
 How routing works without a server:
 
@@ -51,8 +66,11 @@ python3 graph/build_graph.py Chicago.osm.pbf web/data/chicago-graph.gmg
 node graph/test/test_router.js web/data/chicago-graph.gmg   # sanity check
 ```
 
-Browser test: `cd tests && npm i playwright && BASE_URL=http://localhost:8000/ node e2e.js`
-(`STUB=1` answers tile and search requests locally for offline sandboxes).
+Browser test: `cd tests && npm i playwright && BASE_URL=http://localhost:8000/ DEVICE=android node e2e.js`
+(`DEVICE=desktop|android|iphone`; iphone needs `npx playwright install webkit`; add `?legacy=1`
+to the URL for the old-WebView engine; `STUB=1` answers tile and search requests locally for
+offline sandboxes). It simulates GPS for walking and driving navigation, page hide/show,
+install, manifest, service worker and offline start.
 
 ![web app](docs/web-route.png)
 
@@ -213,8 +231,9 @@ Ways to speed it up without Google:
     5. Uploads screenshots, UI dump and logcat as the `smoke-test-results` artifact.
   * When the smoke test passes, the APK is attached to the `gps-maps-v0.1` GitHub Release.
 * [`gps-maps-pages.yml`](../.github/workflows/gps-maps-pages.yml) deploys `web/` + graph to GitHub
-  Pages and runs `tests/e2e.js` (headless Chromium, mobile viewport) against a local copy and
-  against the live URL.
+  Pages (from `main`) and runs `tests/e2e.js` on desktop Chromium, an emulated Galaxy S phone
+  (Chromium), an emulated iPhone (WebKit) and the legacy engine, against a local copy and against
+  the live URL. Screenshots are printed into the job log (`tests/log-images.sh`).
 * Local build: install the Android SDK (or Android Studio) and run `cd android && ./gradlew assembleDebug`.
   The web app in `web/` is packed into the APK assets automatically.
 * Web app without the server: see section 0.

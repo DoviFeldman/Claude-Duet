@@ -332,6 +332,7 @@ function pickDevice(names) {
       check("install uses beforeinstallprompt (Android/Chrome)", prompted === 1 && /accepted/.test(l), l + ", prompt() calls: " + prompted);
     } else {
       await page.waitForSelector("#installDlg:not(.hidden)", { timeout: 5000 });
+      await page.waitForTimeout(400); // drawer slide-out
       const txt = await page.textContent("#installIOS");
       const vis = await evalq(() => !!document.getElementById("installIOS").offsetParent);
       check("install shows iPhone instructions (Share > Add to Home Screen)", vis && /Share/.test(txt) && /Add to Home Screen/.test(txt), txt.replace(/\s+/g, " ").trim().slice(0, 120));
@@ -341,7 +342,7 @@ function pickDevice(names) {
 
     // ---------- search: a place ----------
     let sr = await searchFor("Millennium Park");
-    const req = sr.requests.filter((u) => /photon/.test(u)).pop() || "";
+    const req = sr.requests.filter((u) => /photon/.test(u) && /[?&]lat=/.test(u)).pop() || "";
     const ru = req ? new URL(req) : null;
     check("search request limited to Chicago and biased to you",
       ru && ru.searchParams.get("bbox") === AREA.join(",") && Math.abs(+ru.searchParams.get("lat") - HERE.latitude) < 1e-3 &&
@@ -349,14 +350,14 @@ function pickDevice(names) {
     check("place search: results, all in the Chicago area", sr.items.length > 0 && sr.items.every(inArea),
       sr.items.length + " results: " + sr.items.slice(0, 4).map((i) => i.name + " " + i.distLabel).join(" | "));
     check("place search: best match first, then nearest first, distance shown",
-      /millennium park/i.test(sr.items[0] && sr.items[0].name) && sortedByTierThenDist(sr.items) && sr.items.every((i) => /\d/.test(i.distLabel || "")),
+      /^millennium park$/i.test(sr.items[0] && sr.items[0].name) && sortedByTierThenDist(sr.items) && sr.items.every((i) => /\d/.test(i.distLabel || "")),
       sr.items.slice(0, 5).map((i) => "t" + i.tier + " " + i.dist + "m").join(", "));
     await shot("03-search-place.png", true);
 
     // ---------- search: a chain, typed character by character ----------
     sr = await searchFor("Walgreens", 90);
     const typedReqs = sr.requests.filter((u) => /photon/.test(u)).length;
-    check("search as you type is debounced", typedReqs >= 1 && typedReqs <= 4, typedReqs + " requests for 9 keystrokes");
+    check("search as you type is debounced", typedReqs >= 1 && typedReqs <= 4, typedReqs + " requests (2 per search) for 9 keystrokes");
     check("chain search: several branches, all in Chicago", sr.items.length >= 2 && sr.items.every(inArea) && sr.items.every((i) => /walgreens/i.test(i.name)),
       sr.items.length + " results: " + sr.items.slice(0, 5).map((i) => i.name + " " + i.distLabel).join(" | "));
     const dists = sr.items.filter((i) => i.tier === "0").map((i) => +i.dist);

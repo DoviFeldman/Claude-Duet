@@ -664,8 +664,16 @@
       const vb = [AREA[0], AREA[3], AREA[2], AREA[1]].join(",");
       return u + "?format=jsonv2&addressdetails=1&limit=20&viewbox=" + vb + "&bounded=1&q=" + encodeURIComponent(q);
     }
-    return base + "?limit=20&lang=en&lat=" + o.lat.toFixed(5) + "&lon=" + o.lon.toFixed(5) +
-      "&zoom=16&location_bias_scale=0.1&bbox=" + AREA.join(",") + "&q=" + encodeURIComponent(q);
+    // o = null: no location bias, only the area (finds well-known places further away)
+    return base + "?limit=" + (o ? 20 : 10) + "&lang=en" + (o ? "&lat=" + o.lat.toFixed(5) + "&lon=" + o.lon.toFixed(5) +
+      "&zoom=16&location_bias_scale=0.1" : "") + "&bbox=" + AREA.join(",") + "&q=" + encodeURIComponent(q);
+  }
+  async function fetchJson(url, signal) {
+    const init = { headers: { Accept: "application/json" } };
+    if (signal) init.signal = signal;
+    const r = await withTimeout(fetch(url, init), 8000);
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return r.json();
   }
 
   // Photon is built for search-as-you-type. Nominatim's usage policy forbids autocomplete,
@@ -680,11 +688,18 @@
     let lastErr = null, empty = null;
     for (let i = 0; i < tries.length; i++) {
       try {
-        const init = { headers: { Accept: "application/json" } };
-        if (signal) init.signal = signal;
-        const r = await withTimeout(fetch(searchUrl(q, tries[i][0], tries[i][1], o), init), 8000);
-        if (!r.ok) throw new Error("HTTP " + r.status);
-        const items = rankResults(parseResults(await r.json(), tries[i][0]), q, o);
+        const type = tries[i][0];
+        let raw;
+        if (type === "photon") {
+          // nearest matches (chains: the closest branches) + the most prominent matches
+          // in the area (e.g. the park itself rather than buildings named after it)
+          const both = await Promise.all([
+            fetchJson(searchUrl(q, type, tries[i][1], o), signal),
+            fetchJson(searchUrl(q, type, tries[i][1], null), signal).catch((e) => { if (e && e.name === "AbortError") throw e; return null; })
+          ]);
+          raw = parseResults(both[0], type).concat(both[1] ? parseResults(both[1], type) : []);
+        } else raw = parseResults(await fetchJson(searchUrl(q, type, tries[i][1], o), signal), type);
+        const items = rankResults(raw, q, o);
         const res = { items, origin: o, via: tries[i][0] };
         if (items.length) return res;
         empty = res;
@@ -725,16 +740,21 @@
     s = String(s || "").toLowerCase();
     return s.normalize ? s.normalize("NFD").replace(/[\u0300-\u036f]/g, "") : s;
   }
-  // inside the area only, de-duplicated, best name match first, then nearest first
+  // Inside the area only, de-duplicated, then by how well the name matches and nearest first
+  // within each group: 0 = the name is the query ("Walgreens", "Millennium Park"),
+  // 1 = starts with it (also while typing "Walg"), 2 = contains every word, 3 = the words
+  // are in the address, 4 = anything else Photon found.
   function rankResults(items, q, o) {
-    const toks = norm(q).split(/[^a-z0-9]+/).filter(Boolean);
+    const nq = norm(q).replace(/[^a-z0-9]+/g, " ").trim();
+    const toks = nq.split(" ").filter(Boolean);
     const out = [];
     items.forEach((it) => {
       if (!isFinite(it.lat) || !isFinite(it.lon) || !inArea(it.lon, it.lat)) return;
       if (out.some((x) => x.name === it.name && distM(x.lon, x.lat, it.lon, it.lat) < 60)) return;
       it.dist = distM(o.lon, o.lat, it.lon, it.lat);
-      const nm = norm(it.name), all = norm(it.name + " " + it.sub);
-      it.tier = toks.every((t) => nm.indexOf(t) >= 0) ? 0 : (toks.every((t) => all.indexOf(t) >= 0) ? 1 : 2);
+      const nm = norm(it.name).replace(/[^a-z0-9]+/g, " ").trim(), all = norm(it.name + " " + it.sub);
+      it.tier = nm === nq ? 0 : (nm.indexOf(nq) === 0 ? 1 : (toks.every((t) => nm.indexOf(t) >= 0) ? 2 :
+        (toks.every((t) => all.indexOf(t) >= 0) ? 3 : 4)));
       out.push(it);
     });
     out.sort((a, b) => a.tier - b.tier || a.dist - b.dist);
@@ -784,7 +804,8 @@
         if (my !== seq) return;
         cache[key] = res;
         if (res.via) console.log("GPSMAPS search \"" + q + "\": " + res.items.length + " results in " + (Date.now() - t0) +
-          " ms via " + res.via + ", nearest first from " + (o.user ? "your location" : "the map"));
+          " ms via " + res.via + ", nearest first from " + (o.user ? "your location" : "the map") + ": " +
+          res.items.slice(0, 4).map((it) => it.name + " " + Math.round(it.dist) + "m").join(", "));
         render(res.items, res.note);
       } catch (e) {
         if (my !== seq || (e && e.name === "AbortError")) return;
