@@ -438,10 +438,17 @@
     }
     const from = shown, t0 = performance.now(), dur = o.duration;
     const c0 = map.getCenter(), b0 = map.getBearing(), z0 = map.getZoom();
-    const db = o.bearing != null ? angleDiff(b0, o.bearing) : 0;
-    const dz = o.zoom != null ? o.zoom - z0 : 0;
+    const db = o.bearing != null && follow ? angleDiff(b0, o.bearing) : 0;
+    const dz = o.zoom != null && follow ? o.zoom - z0 : 0;
+    // standing still: nothing to redraw
+    if (distM(from.lon, from.lat, lon, lat) < 0.3 && Math.abs(db) < 1 && Math.abs(dz) < 0.01 &&
+        (!follow || distM(c0.lng, c0.lat, lon, lat) < 0.3)) { setPuckHeading(); return; }
+    let lastFrame = 0;
     function frame(now) {
       const k = Math.min(1, (now - t0) / dur);
+      // ~30 frames per second is smooth enough for a moving dot and halves the GPU work
+      if (k < 1 && now - lastFrame < 30) { anim = requestAnimationFrame(frame); return; }
+      lastFrame = now;
       drawAt(from.lon + (lon - from.lon) * k, from.lat + (lat - from.lat) * k);
       if (follow && Date.now() > cameraBusyUntil) {
         const c = { center: [c0.lng + (lon - c0.lng) * k, c0.lat + (lat - c0.lat) * k] };
