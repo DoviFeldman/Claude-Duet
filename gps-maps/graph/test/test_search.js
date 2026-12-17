@@ -19,7 +19,7 @@ function t(q, re, opts) {
   const top = r.items[0];
   const sorted = r.items.every((x, i) => !i || x.tier > r.items[i - 1].tier || x.dist >= r.items[i - 1].dist);
   const ok = top && re.test(top.name) && sorted && (!opts || opts.addr === undefined || r.addressLike === opts.addr) &&
-    (!opts || !opts.minN || r.items.filter((x) => re.test(x.name)).length >= opts.minN);
+    (!opts || !opts.sub || opts.sub.test(top.sub)) && (!opts || !opts.minN || r.items.filter((x) => re.test(x.name)).length >= opts.minN);
   console.log((ok ? "PASS " : "FAIL ") + JSON.stringify(q) + " (" + ms + " ms, addressLike=" + r.addressLike + "): " +
     r.items.slice(0, 5).map((x) => x.name + " [" + x.sub + "] " + Math.round(x.dist) + "m").join(" | "));
   if (!ok) fail++;
@@ -27,7 +27,7 @@ function t(q, re, opts) {
 t("Walgreens", /^Walgreens$/, { minN: 3, addr: false });
 t("walg", /^Walgreens$/);
 t("walgrens", /^Walgreens$/);
-t("Millennium Park", /^Millennium Park$/, { addr: false });
+t("Millennium Park", /^Millennium Park$/, { addr: false, sub: /Park/ });
 t("233 S Wacker Dr", /^233 S Wacker Dr$/, { addr: true });
 t("233 south wacker drive chicago", /^233 S Wacker Dr$/, { addr: true });
 t("1060 W Addison", /^1060 W Addison St$/, { addr: true });

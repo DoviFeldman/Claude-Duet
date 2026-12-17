@@ -109,6 +109,9 @@
   // "South Wacker Drive" -> "S Wacker Dr"
   // (direction only as the first word, street type only as the last: "West North Avenue" -> "W North Ave")
   var DIRS = { n: 1, s: 1, e: 1, w: 1, ne: 1, nw: 1, se: 1, sw: 1 };
+  var TYPES = { st: 1, ave: 1, dr: 1, blvd: 1, rd: 1, pl: 1, ct: 1, pkwy: 1, ln: 1, ter: 1, hwy: 1, expy: 1, sq: 1, way: 1 };
+  // same-name helpers (a bike-share dock or ticket office called "Millennium Park") rank after the real place
+  var MINOR = /bike share|bicycle rental|bus stop|stop position|platform|ticket|parking|charging|entrance|artwork|bench|vending|atm|post box|taxi|toilet|drinking water|information/i;
   function short(name) {
     var w = String(name).split(/\s+/), last = w.length - 1;
     return w.map(function (x, i) {
@@ -175,9 +178,18 @@
         }
         var idx = exact >= 0 ? exact : (nd <= 60 ? near : -1);
         if (idx < 0) continue;
+        // words of the street name the query didn't mention ("Lower", "Service") rank it lower
+        var extra = 0;
+        for (k = 0; k < st.toks.length; k++) {
+          var tk = st.toks[k];
+          if (DIRS[tk] || TYPES[tk]) continue;
+          var hit = false;
+          for (var m = 0; m < stq.length && !hit; m++) hit = tokMatch(stq[m], tk, fuzzy);
+          if (!hit) extra++;
+        }
         var zip = IDX.pc[st.apc[idx]];
         res.push({ name: st.hns[idx] + " " + short(st.name), sub: (exact >= 0 ? "Address" : "Nearest number on this street") + (zip ? ", " + zip : ""),
-          lon: st.alon[idx] / 1e5, lat: st.alat[idx] / 1e5, kind: "address", tier: exact >= 0 ? 0 : 1 });
+          lon: st.alon[idx] / 1e5, lat: st.alat[idx] / 1e5, kind: "address", tier: (exact >= 0 ? 0 : 2) + (extra ? 1 : 0) });
       }
     }
     // a number together with words that are a street name also counts as an address
@@ -192,10 +204,12 @@
         var p = IDX.pois[i];
         var t = tierOf(qn, qt, p.nn, p.nb, p.toks, p.extra, fuzzy);
         if (t < 0) continue;
-        res.push({ name: p.name, sub: [p.cat, p.addr].filter(Boolean).join(", "), lon: p.lon, lat: p.lat, kind: "place", tier: t + (fuzzy ? 4 : 0) });
+        res.push({ name: p.name, sub: [p.cat, p.addr].filter(Boolean).join(", "), lon: p.lon, lat: p.lat, kind: "place",
+          tier: t + (fuzzy ? 4 : 0) + (MINOR.test(p.cat) ? 0.5 : 0) });
       }
       if (!hn) for (i = 0; i < IDX.streets.length; i++) {
         st = IDX.streets[i];
+        if (!st.lons.length) continue;
         t = tierOf(qn, qt, st.toks.join(" "), "", st.toks, null, fuzzy);
         if (t < 0) continue;
         var ns = nearestSample(st, o);
