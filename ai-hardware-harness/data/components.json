@@ -1,0 +1,263 @@
+{
+  "_meta": {
+    "version": "1.0.0",
+    "units": "mm, g, V, A, kg*cm (torque), N*cm where stated, rpm",
+    "conventions": {
+      "origin": "Unless stated, body dims are L x W x H; hole positions are from body centre in the mounting face plane.",
+      "verify": "true = clones vary by >= 0.3 mm or spec varies by vendor; measure the part and keep it a CAD parameter.",
+      "hole_d": "Nominal hole diameter ON THE PART. Add print clearance yourself (design-rules/3d-printing.md)."
+    }
+  },
+
+  "motors": {
+    "nema14": {
+      "type": "stepper", "frame": 35.2, "hole_spacing": 26.0, "hole_thread": "M3", "thread_depth": 3.5,
+      "boss_d": 22.0, "boss_h": 2.0, "shaft_d": 5.0, "shaft_len": 20, "shaft_flat": true,
+      "body_len_options": [28, 34, 42], "step_deg": 1.8, "typ_current_A": 0.8, "holding_torque_Ncm": [10, 20], "mass_g": 180,
+      "verify": false
+    },
+    "nema17": {
+      "type": "stepper", "frame": 42.3, "hole_spacing": 31.0, "hole_thread": "M3", "thread_depth": 4.5,
+      "boss_d": 22.0, "boss_h": 2.0, "shaft_d": 5.0, "shaft_len": 24, "shaft_flat": true, "shaft_flat_depth": 0.5,
+      "body_len_options": [20, 34, 40, 48, 60], "step_deg": 1.8,
+      "typ_current_A": {"34mm": 1.3, "40mm": 1.5, "48mm": 1.7, "60mm": 2.0},
+      "holding_torque_Ncm": {"20mm": 13, "34mm": 26, "40mm": 42, "48mm": 55, "60mm": 65},
+      "mass_g": {"40mm": 280, "48mm": 350}, "connector": "JST-PH/XH 6-pin (only 4 used), coil pairs vary by vendor!",
+      "screw_note": "M3 screws: engagement max 4.5 mm into motor; longer screws bottom out and crack the end cap.",
+      "verify": false
+    },
+    "nema23": {
+      "type": "stepper", "frame": 56.4, "hole_spacing": 47.14, "hole_d": 5.0, "hole_through": true,
+      "boss_d": 38.1, "boss_h": 1.6, "shaft_d_options": [6.35, 8.0], "shaft_len": 21,
+      "body_len_options": [41, 56, 76, 100], "step_deg": 1.8, "typ_current_A": [2.0, 4.2], "holding_torque_Ncm": [55, 300],
+      "verify": false
+    },
+    "28byj48": {
+      "type": "stepper_geared_unipolar", "body_d": 28.0, "body_h": 19.0, "tab_hole_spacing": 35.0, "tab_hole_d": 4.2,
+      "tab_thickness": 0.8, "tab_width": 7.0, "shaft_d": 5.0, "shaft_flats_across": 3.0, "shaft_len": 10.0,
+      "shaft_offset_from_centre": 8.0, "shaft_boss_d": 9.0, "shaft_boss_h": 1.5, "wire_exit_box": [17.0, 15.0, 16.5],
+      "voltage": 5, "coil_ohm": 50, "current_A": 0.24, "gear_ratio": "63.68395:1 (often quoted 64)", "steps_per_rev_fullstep": 2038,
+      "steps_per_rev_halfstep": 4076, "max_rpm_practical": 15, "torque_kgcm": 0.34, "mass_g": 37,
+      "verify": true
+    },
+    "sg90": {
+      "type": "servo_micro", "body": [22.8, 12.2, 22.7], "tab_total_len": 32.3, "tab_hole_spacing": 27.8, "tab_hole_d": 2.0,
+      "tab_thickness": 2.5, "tab_bottom_from_base": 15.9, "shaft_from_end": 5.9, "top_boss_h": 4.0, "spline_teeth": 21,
+      "spline_od": 4.8, "horn_screw": "M2 self-tap", "total_h_with_horn": 31.0,
+      "voltage": [4.8, 6.0], "stall_torque_kgcm": 1.8, "stall_current_A": 0.65, "idle_mA": 10, "speed_s_per_60": 0.1,
+      "pwm": {"period_ms": 20, "min_us": 500, "max_us": 2400, "range_deg": 180}, "mass_g": 9,
+      "verify": true
+    },
+    "mg90s": {
+      "type": "servo_micro_metal", "body": [22.8, 12.2, 28.5], "tab_total_len": 32.5, "tab_hole_spacing": 27.8, "tab_hole_d": 2.0,
+      "tab_thickness": 2.5, "tab_bottom_from_base": 18.5, "shaft_from_end": 5.9, "spline_teeth": 20,
+      "stall_torque_kgcm": 2.2, "stall_current_A": 0.7, "mass_g": 13.4, "verify": true
+    },
+    "mg996r": {
+      "type": "servo_standard_metal", "body": [40.7, 19.7, 42.9], "tab_total_len": 54.5, "tab_hole_spacing_x": 49.5,
+      "tab_hole_spacing_y": 10.0, "tab_hole_d": 4.5, "tab_thickness": 2.5, "tab_bottom_from_base": 26.5, "shaft_from_end": 10.0,
+      "spline_teeth": 25, "spline_od": 5.9, "horn_screw": "M3",
+      "voltage": [4.8, 7.2], "stall_torque_kgcm": {"4.8V": 9.4, "6V": 11.0}, "stall_current_A": 2.5, "running_current_A": 0.5,
+      "speed_s_per_60": {"4.8V": 0.19, "6V": 0.15}, "pwm": {"period_ms": 20, "min_us": 500, "max_us": 2500, "range_deg": 180},
+      "mass_g": 55, "note": "Counterfeits common: real-world stall ~6-8 kgcm. Design with 7 kgcm.",
+      "verify": true
+    },
+    "ds3218": {
+      "type": "servo_standard_metal_hv", "body": [40.0, 20.0, 40.5], "tab_total_len": 54.5, "tab_hole_spacing_x": 49.5,
+      "tab_hole_spacing_y": 10.0, "tab_hole_d": 4.5, "spline_teeth": 25, "stall_torque_kgcm": {"5V": 19, "6.8V": 21.5},
+      "stall_current_A": 3.0, "pwm": {"min_us": 500, "max_us": 2500, "range_deg": 270}, "mass_g": 60, "verify": true
+    },
+    "n20_gearmotor": {
+      "type": "dc_geared", "gearbox": [12.0, 10.0, 9.0], "motor_len": 15.0, "can_flats": [12.0, 10.0], "total_len_no_shaft": 24.0,
+      "shaft_d": 3.0, "shaft_flat_across": 2.5, "shaft_len": 10.0, "mount_holes": "2x M1.6 on gearbox face, 9.0 apart",
+      "encoder_option_len_add": 8.5, "voltage": [3, 12], "stall_current_A_6V": 0.7, "rpm_options_at_6V": [30, 50, 100, 200, 300, 500, 1000],
+      "mass_g": 10, "verify": true
+    },
+    "tt_motor": {
+      "type": "dc_geared_yellow", "body": [70.0, 22.5, 18.8], "shaft_d_across_round": 5.4, "shaft_d_across_flats": 3.7,
+      "shaft_len_each_side": 9.0, "shaft_from_front": 11.0, "mount_holes_d": 3.0, "mount_hole_spacing": 17.5,
+      "mount_holes_from_shaft": [20.0, 37.5], "alignment_peg_d": 4.0, "ratio_options": ["1:48", "1:120"],
+      "voltage": [3, 6], "noload_rpm_6V_1to48": 200, "stall_current_A_6V": 1.0, "stall_torque_kgcm_6V": 0.8, "mass_g": 30,
+      "wheel": "65 mm dia x 26 mm common", "verify": true
+    },
+    "jga25_370": {
+      "type": "dc_geared", "gearbox_d": 25.0, "motor_d": 24.4, "shaft_d": 4.0, "shaft_flat": true, "shaft_len": 12.0,
+      "mount_holes": "2x M3, 17.0 apart (some: 18.0), on gearbox face", "shaft_centered": true,
+      "voltage": [6, 12], "stall_current_A_12V": 1.5, "encoder_option": "hall, 11 PPR motor-side", "verify": true
+    },
+    "jgb37_520": {
+      "type": "dc_geared", "gearbox_d": 37.0, "motor_d": 35.5, "shaft_d": 6.0, "shaft_flat_across": 5.5, "shaft_len": 15.0,
+      "shaft_offset_from_centre": 7.0, "boss_d": 12.0, "boss_h": 5.0, "mount_holes": "6x M3 on 31.0 PCD",
+      "voltage": [6, 24], "stall_current_A_12V": 3.0, "encoder_option": "hall, 11 PPR motor-side; output PPR = 11 x ratio x 4 (quad)",
+      "verify": true
+    },
+    "rs130": {"type": "dc_brushed", "body_d": 20.4, "body_flat": 15.1, "body_len": 25.0, "shaft_d": 2.0, "shaft_len": 8.0, "voltage": [1.5, 6], "stall_current_A": 2.0, "verify": true},
+    "rs775": {"type": "dc_brushed", "body_d": 42.0, "body_len": 66.7, "shaft_d": 5.0, "shaft_len": 17.0, "mount_holes": "2x M4, 29.0 apart", "boss_d": 17.5, "voltage": [12, 24], "stall_current_A_12V": 20, "verify": true},
+    "bldc_2212": {"type": "bldc_outrunner", "stator": "22x12", "bell_d": 27.9, "len": 26.0, "shaft_d": 3.17, "mount_pattern": "M3, 16x19", "kv_options": [920, 1000, 1400, 2200], "max_current_A": 15, "verify": true},
+    "bldc_2207": {"type": "bldc_outrunner", "bell_d": 27.5, "len": 31.0, "shaft": "M5 prop shaft", "mount_pattern": "M3, 16x16 square", "verify": true},
+    "gimbal_2804": {"type": "bldc_gimbal", "bell_d": 34.0, "len": 15.0, "hollow_shaft_d": 5.0, "mount_pattern": "M2.5/M3 12x12 / 16x19", "phase_ohm": 5.6, "note": "Great with SimpleFOC + AS5600", "verify": true}
+  },
+
+  "drivers": {
+    "a4988_pololu": {
+      "pcb": [15.24, 20.32], "pin_rows": 2, "pins_per_row": 8, "pitch": 2.54, "row_spacing": 12.7, "height_with_heatsink": 16,
+      "vmot": [8, 35], "vlogic": [3, 5.5], "i_max_A_cooled": 2.0, "i_cont_no_heatsink_A": 1.0,
+      "current_formula": "Imax = Vref / (8 * Rs); Rs = 0.068 (Pololu), 0.05 or 0.1 on clones - READ the resistor code (R050/R100/R068)",
+      "microstep": "MS1-3: 1,2,4,8,16", "step_min_pulse_us": 1, "verify": false
+    },
+    "drv8825_pololu": {
+      "pcb": [15.24, 20.32], "pin_rows": 2, "pins_per_row": 8, "pitch": 2.54, "row_spacing": 12.7,
+      "vmot": [8.2, 45], "i_max_A_cooled": 2.2, "current_formula": "Imax = 2 * Vref (Rs = 0.1)", "microstep": "1..32",
+      "step_min_pulse_us": 1.9, "note": "Pin-compatible with A4988 but pot sits on opposite end - check orientation!", "verify": false
+    },
+    "tmc2208_tmc2209": {
+      "pcb": [15.24, 20.32], "pin_rows": 2, "pins_per_row": 8, "pitch": 2.54, "row_spacing": 12.7,
+      "vmot": [4.75, 29], "i_rms_A": {"2208": 1.4, "2209": 2.0},
+      "current_formula": "Irms = Vref * 0.71 (typical BTT/FYSETC 0.11 ohm, standalone). Use UART for exact setting.",
+      "features": ["StealthChop (silent)", "SpreadCycle", "UART config", "2209: StallGuard4 sensorless homing on DIAG pin"],
+      "verify": true
+    },
+    "l298n_module": {
+      "pcb": [43.0, 43.0], "height": 27.0, "mount_holes_d": 3.0, "mount_hole_spacing": [37.5, 37.5],
+      "vmot": [5, 35], "i_per_ch_A": 2.0, "voltage_drop_V": "1.8-3.2 total (BJT H-bridge) - motors see Vin-~2.5V",
+      "logic": "IN1..IN4, ENA/ENB (jumpered = full speed; remove jumper for PWM)",
+      "onboard_5v_reg": "78M05: keep '5V-EN' jumper only if Vin <= 12 V; remove above 12 V and feed 5 V in", "verify": true
+    },
+    "tb6612fng": {
+      "pcb": [20.3, 15.2], "pin_rows": 2, "pins_per_row": 8, "pitch": 2.54, "vmot": [4.5, 13.5], "vcc": [2.7, 5.5],
+      "i_cont_A": 1.2, "i_peak_A": 3.2, "voltage_drop": "MOSFET, ~0.5 ohm per bridge", "logic": "AIN1/AIN2/PWMA, BIN1/BIN2/PWMB, STBY must be HIGH",
+      "verify": true
+    },
+    "drv8833": {"pcb": [18.5, 16.0], "vmot": [2.7, 10.8], "i_cont_A": 1.5, "i_peak_A": 2.0, "logic": "IN1/IN2 per channel (PWM one, other low); nSLEEP must be HIGH", "verify": true},
+    "l9110s_module": {"pcb": [29.2, 23.0], "mount_hole_d": 3.0, "vmot": [2.5, 12], "i_cont_A": 0.8, "note": "No standby, two inputs per motor; cheap, weak", "verify": true},
+    "bts7960_ibt2": {"pcb": [50.0, 50.0], "height": 43.0, "mount_holes_d": 3.0, "mount_hole_spacing": [41.0, 41.0], "vmot": [6, 27], "i_cont_A": 30, "i_peak_A": 43, "logic": "RPWM, LPWM, R_EN, L_EN (tie EN HIGH), R_IS/L_IS current sense", "verify": true},
+    "pca9685_module": {"pcb": [62.5, 25.4], "mount_holes_d": 2.5, "mount_hole_spacing": [56.0, 19.0], "i2c_addr_default": "0x40 (A0-A5 jumpers -> 0x40..0x7F)", "all_call_addr": "0x70", "channels": 16, "pwm_bits": 12, "servo_power": "Separate V+ screw terminal (<=6 V for servos); onboard 1000uF cap pad", "verify": true},
+    "esc_30a_simonk_blheli": {"pcb": [45, 24, 9], "input": "2-4S LiPo", "bec": "5V 2-3A (some: none - 'OPTO')", "signal": "50-490 Hz PWM, 1000-2000 us", "verify": true},
+    "irf520_mosfet_module": {"pcb": [33.4, 24.0], "note": "IRF520 is NOT logic-level: at 5 V gate it passes ~1 A, at 3.3 V barely conducts. Use IRLZ44N / AO3400 / IRLB8721.", "verify": true},
+    "relay_module_1ch": {"pcb": [50.0, 26.0], "mount_holes_d": 3.0, "mount_hole_spacing": [44.0, 20.0], "coil": "5V, ~70 mA", "logic": "Usually ACTIVE-LOW; JD-VCC jumper for opto isolation", "verify": true}
+  },
+
+  "sensors": {
+    "hc_sr04": {
+      "pcb": [45.0, 20.0, 1.6], "transducer_d": 16.0, "transducer_h": 12.0, "transducer_centre_spacing": 26.0,
+      "crystal_box": [10.5, 4.5, 3.6], "mount_holes_d": 1.8, "mount_hole_spacing": [41.0, 16.5], "header": "4-pin 2.54 bottom edge, right-angle or straight",
+      "voltage": 5, "current_mA": 15, "range_cm": [2, 400], "beam_deg": 15, "min_cycle_ms": 60,
+      "logic": "TRIG 10 us HIGH pulse; ECHO HIGH for t us, distance_cm = t / 58.3. ECHO is 5 V -> divide for 3.3 V MCUs (1k/2k).",
+      "variant_note": "HC-SR04P / RCWL-1601 work at 3.3 V; same footprint", "verify": true
+    },
+    "mpu6050_gy521": {"pcb": [21.2, 16.4, 1.6], "mount_holes_d": 3.0, "mount_hole_spacing": [15.2, 0], "mount_holes_note": "2 holes along one short edge", "i2c_addr": "0x68 (AD0 low) / 0x69", "whoami": "0x68 genuine; 0x70/0x72/0x98 = MPU6500/clones", "voltage": "3-5 V (onboard LDO)", "pullups": "4.7k onboard", "verify": true},
+    "mpu9250_gy9250": {"pcb": [25.5, 15.5], "i2c_addr": "0x68/0x69 (mag AK8963 at 0x0C via bypass)", "whoami": "0x71 genuine; 0x70 = MPU6500 (no mag)", "verify": true},
+    "bno055": {"pcb_adafruit": [26.7, 20.3], "i2c_addr": "0x28/0x29", "note": "Needs I2C clock stretching - breaks on ESP8266 / Raspberry Pi hardware I2C", "verify": true},
+    "icm20948": {"pcb_adafruit": [25.4, 17.8], "i2c_addr": "0x69/0x68", "verify": true},
+    "vl53l0x_gy530": {"pcb": [25.0, 10.7], "mount_holes_d": 2.0, "i2c_addr": "0x29 (change at runtime via XSHUT sequencing; not persistent)", "range_mm": [30, 1200], "fov_deg": 25, "voltage": "2.8-5 V", "verify": true},
+    "vl53l1x": {"pcb": [25.0, 13.0], "i2c_addr": "0x29", "range_mm": [40, 4000], "verify": true},
+    "tf_luna_lidar": {"body": [35.0, 21.25, 13.5], "mount_holes": "2x M2", "interface": "UART 115200 / I2C 0x10", "range_m": [0.2, 8], "voltage": 5, "verify": true},
+    "sharp_gp2y0a21": {"body": [44.5, 18.9, 13.5], "mount_hole_spacing": 37.0, "mount_holes_d": 3.2, "range_cm": [10, 80], "output": "analog, non-linear; ~30 mA bursts -> 10 uF at sensor", "verify": true},
+    "tcrt5000_module": {"pcb": [32.0, 14.0], "mount_holes_d": 3.0, "sense_distance_mm": [1, 8], "optimal_mm": 2.5, "verify": true},
+    "qtr8a_array": {"pcb": [74.9, 12.7], "sensor_pitch": 9.525, "sense_distance_mm": 3, "verify": false},
+    "hc_sr501_pir": {"pcb_d": 32.3, "pcb": [32.3, 24.3], "dome_d": 23.0, "mount_holes_d": 2.0, "mount_hole_spacing": 28.0, "output": "3.3 V HIGH", "warmup_s": 60, "verify": true},
+    "am312_pir": {"body_d": 10.0, "len": 23.0, "verify": true},
+    "bme280_bmp280": {"pcb": [11.5, 15.0], "i2c_addr": "0x76 (SDO low) / 0x77", "chip_id": "0x60 = BME280 (humidity); 0x58 = BMP280 (no humidity). Many 'BME280' listings ship BMP280.", "verify": true},
+    "dht22": {"body": [25.1, 15.1, 7.7], "mount_hole_d": 3.0, "min_read_interval_ms": 2000, "pullup": "10k on data (modules include)", "verify": true},
+    "ds18b20_to92": {"body": "TO-92", "pullup": "4.7k data->VCC", "note": "Parasitic mode unreliable on long runs", "verify": false},
+    "as5600": {"pcb": [23.0, 23.0], "i2c_addr": "0x36 (fixed)", "magnet": "6 x 2.5 mm diametrically magnetised", "airgap_mm": [0.5, 3.0], "note": "DIR pin must be tied (GND/VCC), floating = random direction", "verify": true},
+    "ky040_encoder": {"pcb": [26.0, 19.0], "shaft_d": 6.0, "panel_hole_d": 7.0, "detents": 20, "pulses_per_detent": "1 full quadrature cycle (some: 2)", "verify": true},
+    "hall_a3144": {"body": "TO-92S 4.0x3.0x1.5", "output": "open-collector, needs pull-up, active-LOW at S pole", "verify": false},
+    "ina219_module": {"pcb": [25.5, 22.3], "i2c_addr": "0x40 default (A0/A1 jumpers to 0x4F)", "shunt_ohm": 0.1, "max_A": 3.2, "max_V": 26, "verify": true},
+    "ina226_module": {"pcb": [24.0, 20.0], "i2c_addr": "0x40 default", "max_V": 36, "verify": true},
+    "acs712_module": {"pcb": [31.0, 13.0], "sensitivity_mV_per_A": {"5A": 185, "20A": 100, "30A": 66}, "zero_A_output": "VCC/2 (2.5 V at 5 V supply)", "verify": true},
+    "hx711_module": {"pcb": [34.0, 20.5], "rate": "RATE pin: 10 SPS (low) / 80 SPS (high)", "note": "Green boards: E- often not grounded properly; 80 Hz mode needs board mod", "verify": true},
+    "neo6m_gps": {"pcb": [36.0, 24.0], "antenna_patch": [25.0, 25.0, 4.0], "uart_baud": 9600, "cold_start_s": 27, "note": "Needs sky view; indoor fix often impossible", "verify": true},
+    "rc522_rfid": {"pcb": [60.0, 39.0], "mount_holes_d": 3.2, "interface": "SPI", "voltage": "3.3 V ONLY", "verify": true},
+    "pn532": {"pcb": [42.7, 40.4], "interface": "I2C 0x24 / SPI / HSU (DIP switches)", "verify": true},
+    "ssd1306_096_i2c": {"pcb": [27.3, 27.8], "mount_holes_d": 2.0, "mount_hole_spacing": [23.5, 23.8], "glass": [26.7, 19.3, 1.6], "active_area": [21.74, 10.86], "glass_offset_from_top": 4.7, "i2c_addr": "0x3C (back label '0x78' = 8-bit form)", "resolution": [128, 64], "verify": true},
+    "sh1106_13_i2c": {"pcb": [35.4, 33.5], "active_area": [29.42, 14.7], "i2c_addr": "0x3C", "note": "Looks identical to SSD1306 but needs SH1106 driver (column offset 2) - garbage stripe on right otherwise", "verify": true},
+    "ili9341_28_spi": {"pcb": [86.0, 50.0], "active_area": [57.6, 43.2], "resolution": [320, 240], "verify": true},
+    "ov2640_esp32cam": {"pcb": [27.0, 40.5, 4.5], "lens_cable_len": 21, "note": "See boards.esp32_cam", "verify": true}
+  },
+
+  "boards": {
+    "arduino_uno_r3": {
+      "pcb": [68.6, 53.3], "mount_holes_d": 3.2,
+      "mount_holes_xy_from_lower_left": [[13.97, 2.54], [15.24, 50.8], [66.04, 7.62], [66.04, 35.56]],
+      "usb_b": {"y_range": [31.75, 43.81], "overhang_x": -6.35, "height": 10.9}, "dc_jack": {"y_range": [3.3, 12.2], "overhang_x": -1.9, "height": 11.0},
+      "header_height_above_pcb": 8.5, "max_component_height": 15.0, "vin_recommended": [7, 12], "5v_reg_max_mA": 500,
+      "io_pin_max_mA": 20, "verify": false
+    },
+    "arduino_nano": {"pcb": [43.18, 17.78], "mount_holes_d": 1.8, "mount_holes_inset": 1.27, "header_row_spacing": 15.24, "usb": "mini-B (clones: also USB-C)", "usb_chip": "FT232 / CH340 (clones need driver)", "verify": true},
+    "arduino_mega_2560": {"pcb": [101.6, 53.3], "mount_holes_xy_from_lower_left": [[13.97, 2.54], [15.24, 50.8], [66.04, 7.62], [66.04, 35.56], [90.17, 50.8], [96.52, 2.54]], "mount_holes_d": 3.2, "verify": false},
+    "esp32_devkitc_v4_38pin": {"pcb": [54.4, 27.9], "header_row_spacing": 25.4, "note": "Too wide for one breadboard - straddle two or use 30-pin DOIT (row spacing 22.86, pcb 51.5x28.3)", "verify": true},
+    "esp32_doit_30pin": {"pcb": [51.5, 28.3], "header_row_spacing": 22.86, "mount_holes_d": 3.0, "mount_holes": "4x, 47.0 x 23.5 (many have none)", "verify": true},
+    "esp32_s3_devkitc_1": {"pcb": [62.7, 25.4], "header_row_spacing": 22.86, "verify": true},
+    "esp32_cam_aithinker": {"pcb": [27.0, 40.5], "height_with_cam": 12.0, "note": "No USB: needs ESP32-CAM-MB or FTDI with GPIO0->GND to flash; 5 V >= 1 A or brownouts", "verify": true},
+    "seeed_xiao": {"pcb": [21.0, 17.8], "castellated_pitch": 2.54, "verify": false},
+    "wemos_d1_mini": {"pcb": [34.2, 25.6], "header_row_spacing": 22.86, "verify": true},
+    "raspberry_pi_4_5": {"pcb": [85.0, 56.0], "corner_radius": 3.0, "mount_holes_d": 2.75, "mount_hole_spacing": [58.0, 49.0], "mount_holes_inset_from_left_bottom": [3.5, 3.5], "standoff": "M2.5", "power": "5.1 V 3 A (Pi4) / 5 A (Pi5)", "verify": false},
+    "raspberry_pi_zero_2w": {"pcb": [65.0, 30.0], "mount_hole_spacing": [58.0, 23.0], "mount_holes_inset": 3.5, "mount_holes_d": 2.75, "verify": false},
+    "raspberry_pi_pico": {"pcb": [51.0, 21.0, 1.0], "mount_hole_spacing": [47.0, 11.4], "mount_holes_d": 2.1, "header_row_spacing": 17.78, "verify": false},
+    "stm32_bluepill": {"pcb": [53.0, 22.5], "header_row_spacing": 15.24, "note": "Many have wrong USB pull-up (R10 = 10k, should be 1.5k); fake STM32 chips (CS32/GD32)", "verify": true}
+  },
+
+  "power": {
+    "cell_18650": {"d": 18.3, "len_flat_top": 65.0, "len_button_top": 65.5, "len_protected": [67.5, 70.0], "holder_pitch": 21.0, "v_nom": 3.6, "v_full": 4.2, "v_cutoff": 2.8, "capacity_mAh": [2000, 3500], "mass_g": 46, "verify": false},
+    "cell_21700": {"d": 21.2, "len": 70.2, "v_nom": 3.6, "capacity_mAh": [4000, 5000], "verify": false},
+    "cell_aa": {"d": 14.5, "len": 50.5, "v_nom_alkaline": 1.5, "v_nimh": 1.2, "verify": false},
+    "lipo_2s_1000mah": {"body": [72, 35, 15], "connector": "XT30/XT60 + JST-XH balance", "verify": true},
+    "lipo_3s_2200mah": {"body": [105, 34, 25], "connector": "XT60 + JST-XH balance", "c_rating": 25, "verify": true},
+    "battery_9v": {"body": [48.5, 26.5, 17.5], "note": "Useless for motors: ~500 mAh, high internal resistance", "verify": false},
+    "xt60": {"body": [16.0, 8.2, 26.0], "rated_A": 30, "verify": false},
+    "xt30": {"body": [10.2, 5.2, 21.0], "rated_A": 15, "verify": false},
+    "jst_xh_pitch": 2.5, "jst_ph_pitch": 2.0, "dupont_pitch": 2.54,
+    "dc_barrel_5521": {"od": 5.5, "id": 2.1, "panel_jack_hole_d": 8.0, "verify": false},
+    "lm2596_module": {"pcb": [43.0, 21.0, 14.0], "mount_holes_d": 3.0, "mount_hole_spacing": [30.0, 16.0], "vin": [4.5, 40], "vout": [1.25, 37], "i_cont_A": 2.0, "i_peak_A": 3.0, "dropout_V": 1.5, "note": "Ships at random output (often = Vin). SET BEFORE CONNECTING LOAD.", "verify": true},
+    "mp1584_module": {"pcb": [22.0, 17.0, 4.0], "vin": [4.5, 28], "i_cont_A": 2.0, "i_peak_A": 3.0, "verify": true},
+    "xl4015_module": {"pcb": [54.0, 23.0, 18.0], "vin": [8, 36], "i_cont_A": 4.0, "i_peak_A": 5.0, "verify": true},
+    "mt3608_boost": {"pcb": [36.0, 17.0, 6.0], "vin": [2, 24], "vout_max": 28, "i_out_A": 1.0, "note": "Switch current 4 A max -> 5V->12V gives only ~0.4 A out", "verify": true},
+    "ams1117_3v3": {"package": "SOT-223", "vin_max": 15, "dropout_V": 1.1, "i_max_A": 0.8, "note": "Needs 10-22 uF output cap; gets very hot above ~0.3 A from 12 V", "verify": false},
+    "tp4056_module": {"pcb": [26.0, 17.5], "charge_current_A": "1.0 (Rprog 1.2k); change Rprog for smaller cells", "protection": "DW01+8205A versions have OUT+/OUT- (use those); B+/B- direct to cell", "verify": true},
+    "bms_2s_3s_4s": {"note": "Check continuous rating >= 1.5x motor stall total. Cheap BMS cut out on motor inrush.", "verify": true},
+    "usb_c_pd_trigger": {"note": "Fixed 5/9/12/15/20 V; source must support PD", "verify": true}
+  },
+
+  "mechanical": {
+    "screws": {
+      "M2":   {"clearance": 2.4, "tap_plastic": 1.7, "head_d_socket": 3.8, "head_h_socket": 2.0, "nut_af": 4.0, "nut_h": 1.6, "insert_hole": 3.2, "insert_len": 3.0},
+      "M2.5": {"clearance": 2.9, "tap_plastic": 2.2, "head_d_socket": 4.5, "head_h_socket": 2.5, "nut_af": 5.0, "nut_h": 2.0, "insert_hole": 3.5, "insert_len": 4.0},
+      "M3":   {"clearance": 3.4, "tap_plastic": 2.7, "head_d_socket": 5.5, "head_h_socket": 3.0, "nut_af": 5.5, "nut_h": 2.4, "insert_hole": 4.0, "insert_len": 5.7, "insert_hole_short": 4.2},
+      "M4":   {"clearance": 4.5, "tap_plastic": 3.6, "head_d_socket": 7.0, "head_h_socket": 4.0, "nut_af": 7.0, "nut_h": 3.2, "insert_hole": 5.6, "insert_len": 8.1},
+      "M5":   {"clearance": 5.5, "tap_plastic": 4.5, "head_d_socket": 8.5, "head_h_socket": 5.0, "nut_af": 8.0, "nut_h": 4.0, "insert_hole": 6.4, "insert_len": 9.5},
+      "_note": "insert_hole = for common CNC Kitchen / Ruthex style tapered brass inserts. nut_af = across flats; across corners = af / cos(30deg)."
+    },
+    "bearings": {
+      "623": [3, 10, 4], "624": [4, 13, 5], "625": [5, 16, 5], "608": [8, 22, 7], "688": [8, 16, 5], "6001": [12, 28, 8], "6002": [15, 32, 9],
+      "MR105": [5, 10, 4], "F623_flange": {"bore": 3, "od": 10, "w": 4, "flange_d": 11.5, "flange_w": 1},
+      "LM8UU": [8, 15, 24], "LM10UU": [10, 19, 29], "LM12UU": [12, 21, 30],
+      "_note": "[bore, OD, width]. Press-fit pocket = OD + 0.05..0.15 printed (tune with coupon)."
+    },
+    "belts_pulleys": {
+      "GT2": {"pitch": 2.0, "belt_widths": [6, 9, 10], "belt_thickness": 1.38, "pitch_d_formula": "teeth * 2 / pi", "pitch_d_20T": 12.73, "pitch_d_16T": 10.19, "od_20T": 12.22, "bore_options": [5, 8], "pulley_20T_flange_d": 16.0, "pulley_len": 16.0},
+      "HTD3M": {"pitch": 3.0, "belt_widths": [9, 15]}
+    },
+    "lead_screws": {
+      "T8": {"d": 8.0, "pitch": 2.0, "starts": 4, "lead": 8.0, "nut_flange_d": 22.0, "nut_body_d": 10.2, "nut_holes": "4x 3.5 on 16 PCD", "nut_len": 15.0},
+      "M8_threaded_rod": {"pitch": 1.25}
+    },
+    "couplers": {"5x8_flex": {"od": 19.0, "len": 25.0}, "5x5_flex": {"od": 19.0, "len": 25.0}},
+    "shafts": {"linear_rod_tolerance": "h6/g6 ~ -0.01", "d_options": [3, 4, 5, 6, 8, 10, 12]},
+    "wheels": {
+      "tt_wheel_65": {"d": 65.0, "w": 26.0, "hub": "TT double-D"},
+      "pololu_n20_wheel_32": {"d": 32.0, "w": 7.0, "hub": "3mm D"},
+      "caster_ball_12mm": {"ball_d": 12.0, "height_total": 15.0},
+      "caster_ball_25mm_metal": {"ball_d": 25.4, "height_total": 35.0, "mount": "2x M3 on 38 mm (verify)"}
+    },
+    "aluminium_extrusion": {"2020": {"size": 20, "slot": 6.2, "screw": "M5 T-nut"}, "2040": {"size": [20, 40], "slot": 6.2}},
+    "heat_set_insert_tool": "Solder iron at 220-245 C (PLA), 245-265 C (PETG)"
+  },
+
+  "printing_defaults": {
+    "nozzle": 0.4, "layer": 0.2,
+    "clearance": {"press_fit": 0.10, "snug": 0.15, "sliding": 0.25, "loose": 0.40, "hole_compensation_vertical": 0.20},
+    "min_wall": 1.2, "structural_wall": 2.4, "min_feature": 0.8, "max_bridge": 10.0, "max_overhang_deg": 45,
+    "glass_transition_C": {"PLA": 57, "PETG": 78, "ABS": 105, "ASA": 100, "TPU": "-", "PA-CF": 150}
+  }
+}
