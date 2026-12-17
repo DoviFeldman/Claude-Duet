@@ -137,20 +137,45 @@
     for (var i = 0; i < nt.length; i++) if (!(qt[i] === nt[i] || (qt[i].length >= 4 && lev1(qt[i], nt[i])))) return false;
     return true;
   }
-  function tierOf(qn, qt, nn, nb, toks, extra, fuzzy) {
-    if (nn === qn || (nb && nb === qn)) return 0;
+  function tierOf(qn, qt, nn, nb, toks, extra, fuzzy, qfull) {
+    if (nn === qn || (nb && nb === qn) || (qfull && nn === qfull)) return 0;
     if (fuzzy && (sameWords(qt, nn) || (nb && sameWords(qt, nb)))) return 0;
     if (nn.lastIndexOf(qn, 0) === 0 || (nb && nb.lastIndexOf(qn, 0) === 0)) return 1;
-    if (allMatch(qt, toks, fuzzy)) return 2;
+    if (allMatch(qt, toks, fuzzy)) {
+      // the words in a row ("The Art Institute of Chicago") beat the same words scattered
+      var padded = " " + nn + " ";
+      return padded.indexOf(" " + qn + " ") >= 0 || (qfull && padded.indexOf(" " + qfull + " ") >= 0) ? 1.5 : 2;
+    }
     if (extra && allMatch(qt, toks.concat(extra), fuzzy)) return 3;
     return -1;
   }
 
   // o = {lon, lat} of the user (or the map). Returns {items, addressLike}.
+  // "..., Chicago IL 60606" -> drop the city/state words at the end (but keep "Chicago Ave")
+  function dropTail(t) {
+    t = t.slice();
+    while (t.length > 1 && (DROP[t[t.length - 1]] || /^\d{5}$/.test(t[t.length - 1]) && DROP[t[t.length - 2]])) {
+      if (/^\d{5}$/.test(t[t.length - 1])) { var z = t.pop(); t.pop(); t.push(z); } else t.pop();
+    }
+    return t;
+  }
+  // street-name words the query didn't mention ("Lower", "Service", "Wicker Park"), ignoring N/S/St/Ave
+  function extraWords(qt, toks, fuzzy) {
+    var extra = 0;
+    for (var k = 0; k < toks.length; k++) {
+      var tk = toks[k];
+      if (DIRS[tk] || TYPES[tk]) continue;
+      var hit = false;
+      for (var m = 0; m < qt.length && !hit; m++) hit = tokMatch(qt[m], tk, fuzzy);
+      if (!hit) extra++;
+    }
+    return extra;
+  }
+  function core(qt) { for (var i = 0; i < qt.length; i++) if (!DIRS[qt[i]] && !TYPES[qt[i]]) return true; return false; }
   function search(q, o, limit) {
     if (!IDX) throw new Error("search index not loaded");
     limit = limit || 12;
-    var qt = tokens(q).filter(function (t) { return !DROP[t]; });
+    var qt = dropTail(tokens(q)), qfull = norm(q).split(" ").map(function (t) { return ABBR[t] || t; }).join(" ");
     var res = [], addressLike = false;
     if (!qt.length) return { items: [], addressLike: false };
     var qn = qt.join(" ");
@@ -179,14 +204,7 @@
         var idx = exact >= 0 ? exact : (nd <= 60 ? near : -1);
         if (idx < 0) continue;
         // words of the street name the query didn't mention ("Lower", "Service") rank it lower
-        var extra = 0;
-        for (k = 0; k < st.toks.length; k++) {
-          var tk = st.toks[k];
-          if (DIRS[tk] || TYPES[tk]) continue;
-          var hit = false;
-          for (var m = 0; m < stq.length && !hit; m++) hit = tokMatch(stq[m], tk, fuzzy);
-          if (!hit) extra++;
-        }
+        var extra = extraWords(stq, st.toks, fuzzy);
         var zip = IDX.pc[st.apc[idx]];
         res.push({ name: st.hns[idx] + " " + short(st.name), sub: (exact >= 0 ? "Address" : "Nearest number on this street") + (zip ? ", " + zip : ""),
           lon: st.alon[idx] / 1e5, lat: st.alat[idx] / 1e5, kind: "address", tier: (exact >= 0 ? 0 : 2) + (extra ? 1 : 0) });
@@ -202,7 +220,7 @@
       fuzzy = pass === 1;
       for (i = 0; i < IDX.pois.length; i++) {
         var p = IDX.pois[i];
-        var t = tierOf(qn, qt, p.nn, p.nb, p.toks, p.extra, fuzzy);
+        var t = tierOf(qn, qt, p.nn, p.nb, p.toks, p.extra, fuzzy, qfull);
         if (t < 0) continue;
         res.push({ name: p.name, sub: [p.cat, p.addr].filter(Boolean).join(", "), lon: p.lon, lat: p.lat, kind: "place",
           tier: t + (fuzzy ? 4 : 0) + (MINOR.test(p.cat) ? 0.5 : 0) });
@@ -213,20 +231,23 @@
         t = tierOf(qn, qt, st.toks.join(" "), "", st.toks, null, fuzzy);
         if (t < 0) continue;
         var ns = nearestSample(st, o);
-        res.push({ name: st.name, sub: "Street", lon: ns[0], lat: ns[1], kind: "street", tier: t + (fuzzy ? 4 : 0) });
+        res.push({ name: st.name, sub: "Street", lon: ns[0], lat: ns[1], kind: "street",
+          tier: t + (fuzzy ? 4 : 0) + (t > 0 ? Math.min(0.5, 0.25 * extraWords(qt, st.toks, fuzzy)) : 0) });
       }
     }
     // intersections: "Clark and Division", "Damen & North", "Halsted / Fullerton", "Clark @ Lake"
     var raw = String(q).replace(/\s*(&|@|\/|\+)\s*/g, " and ");
-    var it = tokens(raw).filter(function (t) { return !DROP[t]; }), cut = it.indexOf("and");
+    var it = dropTail(tokens(raw)), cut = it.indexOf("and");
     if (!hn && cut > 0 && cut < it.length - 1) {
       var left = it.slice(0, cut), right = it.slice(cut + 1);
       for (pass = 0; pass < 2; pass++) {
         fuzzy = pass === 1;
         var A = {}, B = {}, na = 0, nb = 0;
         for (i = 0; i < IDX.streets.length; i++) {
-          if (allMatch(left, IDX.streets[i].toks, fuzzy)) { A[i] = 1; na++; }
-          if (allMatch(right, IDX.streets[i].toks, fuzzy)) { B[i] = 1; nb++; }
+          var tk = IDX.streets[i].toks;
+          // "North Ave" (only direction/type words) means W North Ave, not N Milwaukee Ave
+          if (allMatch(left, tk, fuzzy) && (core(left) || !extraWords(left, tk, fuzzy))) { A[i] = 1; na++; }
+          if (allMatch(right, tk, fuzzy) && (core(right) || !extraWords(right, tk, fuzzy))) { B[i] = 1; nb++; }
         }
         var found = 0, X = IDX.x;
         if (na && nb) for (i = 0; i < X.length; i += 4) {
@@ -234,7 +255,9 @@
           if (!((A[a] && B[b]) || (A[b] && B[a]))) continue;
           var sa = A[a] && B[b] ? a : b, sb = sa === a ? b : a;
           res.push({ name: short(IDX.streets[sa].name) + " & " + short(IDX.streets[sb].name), sub: "Intersection",
-            lon: X[i + 2] / 1e5, lat: X[i + 3] / 1e5, kind: "intersection", tier: fuzzy ? 4 : 0 });
+            lon: X[i + 2] / 1e5, lat: X[i + 3] / 1e5, kind: "intersection",
+            tier: (fuzzy ? 4 : 0) + Math.min(1, 0.25 * (extraWords(left.concat(right), IDX.streets[sa].toks, fuzzy) +
+              extraWords(left.concat(right), IDX.streets[sb].toks, fuzzy))) });
           found++;
         }
         if (found) break;

@@ -37,6 +37,8 @@ t("Starbucks", /Starbucks/);
 t("West North Avenue", /^West North Avenue$/);
 t("Clark and Division", /^N Clark St & W Division St$/);
 t("division & clark", /^W Division St & N Clark St$/);
+t("233 S Wacker Dr, Chicago, IL 60606", /^233 S Wacker Dr$/, { addr: true });
+t("North Ave & Damen", /^W North Ave & N Damen Ave$/);
 t("millenium park", /^Millennium Park$/);
 t("wrigley feild", /^Wrigley Field$/);
 t("233 S Wackr Dr", /^233 S Wacker Dr$/, { addr: true });

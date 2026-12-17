@@ -24,8 +24,14 @@ def way(coords, tags, close=False):
 
 way([(41.8700, -87.6363), (41.8890, -87.6363)], {"highway": "secondary", "name": "South Wacker Drive"})
 way([(41.9474, -87.6900), (41.9474, -87.6400)], {"highway": "secondary", "name": "West Addison Street"})
-way([(41.9100, -87.7000), (41.9100, -87.6300)], {"highway": "primary", "name": "West North Avenue"})
-way([(41.8900, -87.6772), (41.9300, -87.6772)], {"highway": "secondary", "name": "North Damen Avenue"})
+# a three-street corner sharing one node (Milwaukee listed first): North x Damen must still be found,
+# and "North Ave & Damen" must prefer it over North Wicker Park Avenue x Damen
+y = node(41.9100, -87.6772)
+w = node(41.9130, -87.6772)
+ways.append((len(ways) + 1, [node(41.9080, -87.6740), y, node(41.9120, -87.6810)], {"highway": "secondary", "name": "North Milwaukee Avenue"}))
+ways.append((len(ways) + 1, [node(41.9100, -87.7000), y, node(41.9100, -87.6300)], {"highway": "primary", "name": "West North Avenue"}))
+ways.append((len(ways) + 1, [node(41.8900, -87.6772), y, w, node(41.9300, -87.6772)], {"highway": "secondary", "name": "North Damen Avenue"}))
+ways.append((len(ways) + 1, [node(41.9125, -87.6790), w, node(41.9140, -87.6760)], {"highway": "residential", "name": "North Wicker Park Avenue"}))
 # an intersection sharing one node: North Clark Street x West Division Street
 x = node(41.9036, -87.6313)
 ids_c = [node(41.8960, -87.6311), x, node(41.9110, -87.6330)]

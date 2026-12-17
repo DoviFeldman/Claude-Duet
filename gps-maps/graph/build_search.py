@@ -125,7 +125,7 @@ class Collector(osmium.SimpleHandler):
         self.cats = {}
         self.pcs = {}
         self.seen_poi = set()
-        self.node_street = {}   # node id -> name of the first named street through it
+        self.node_street = {}   # node id -> street name, or a tuple of names where streets meet
         self.cross = {}         # (name a, name b, 200 m cell) -> (lon, lat) where two named streets meet
 
     def inside(self, lon, lat):
@@ -183,10 +183,17 @@ class Collector(osmium.SimpleHandler):
             if not nd.location.valid():
                 continue
             lon, lat = nd.location.lon, nd.location.lat
-            other = self.node_street.setdefault(nd.ref, name)
-            if other != name and self.inside(lon, lat):
-                a, b = (other, name) if other < name else (name, other)
-                self.cross.setdefault((a, b, round(lon / 0.0024), round(lat / 0.0018)), (lon, lat))
+            seen = self.node_street.get(nd.ref)
+            if seen is None:
+                self.node_street[nd.ref] = name
+            else:   # every pair of streets through the node (6-way corners like Halsted/Fullerton/Lincoln)
+                names = (seen,) if isinstance(seen, str) else seen
+                if name not in names:
+                    self.node_street[nd.ref] = names + (name,)
+                    if self.inside(lon, lat):
+                        for other in names:
+                            a, b = (other, name) if other < name else (name, other)
+                            self.cross.setdefault((a, b, round(lon / 0.0024), round(lat / 0.0018)), (lon, lat))
             seq = [(lon, lat)]
             if prev:   # long straight segments: a point every ~150 m
                 k = int(max(abs(lon - prev[0]) / 0.0018, abs(lat - prev[1]) / 0.00135))
