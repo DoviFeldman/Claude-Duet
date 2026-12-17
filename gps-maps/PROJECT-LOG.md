@@ -45,46 +45,56 @@ Live site: https://dovifeldman.github.io/Claude-Duet/ (capital C and D. The lowe
   - No evidence they sell the data, but we don't trust it.
 - **Your decision:** don't rely on Photon. Keep it only as a backup, ideally used with a VPN, and it should never get your address or location.
 
-## 4. What we're doing now (v0.2, being built and tested)
+## 4. What we did in v0.2 (built, tested and live)
 
 **Fixes for what you found**
-- **Search:** limited to Chicago, sorted by distance from you, with suggestions as you type. Store names like "Walgreens" show the closest branches first, with distances.
+- **Search:** limited to Chicago, sorted by distance from you, with suggestions as you type. Store names like "Walgreens" list the closest branches first, with distances (for example 0.3 mi, 0.6 mi, 0.8 mi from Wicker Park).
 - **Navigation:**
-  - The map follows you and the current turn moves forward as you pass it.
-  - Remaining time and distance update, and the part already travelled greys out.
-  - If you go off route, it plans a new one automatically, and it tells you when you've arrived.
-  - Works at walking and driving speeds. A recenter button appears if you pan away.
-- **Screen back on:** your last position shows instantly, then a fresh GPS fix is requested right away. The map isn't reloaded.
-- **Battery:** GPS stops while the screen or page is hidden, and map updates are reduced.
-- **PWA:** an "Install app / Add to Home Screen" item in the top-left menu, under Settings.
-  - **Android:** one tap.
+  - The map follows you, with your direction of travel at the top (the compass button switches to north-up).
+  - The current turn is shown in a banner and moves forward as you pass it.
+  - Remaining time, distance and arrival time update, and the part already travelled greys out.
+  - About 35 m off the route for a few seconds gives a new route automatically. You're told when you've arrived.
+  - Works at walking and driving speeds. A Re-center button appears if you pan away. The screen stays on while navigating.
+- **Screen back on:** your last position shows instantly (grey until fresh), then a fresh GPS fix is requested right away. The map isn't reloaded.
+- **Battery:** GPS stops while the page is hidden, high-accuracy GPS is only used while navigating or following you, and the map doesn't redraw while you stand still.
+- **PWA:** "Install app / Add to Home Screen" is in the top-left menu, right under Settings.
+  - **Android:** one tap opens Chrome's install prompt.
   - **iPhone:** shows the Share → Add to Home Screen steps, because Apple doesn't let websites show an install button.
-  - The site loads offline after the first visit.
-- **iPhone support:** home-screen icon, safe-area layout for notched screens, and testing in Safari's engine.
+  - The item hides once the app is installed. The site loads offline after the first visit, and a "new version" bar offers updates.
+- **iPhone support:** home-screen icon, full-screen layout that respects the notch and home bar, and every test also runs in Safari's engine.
 
 **Privacy changes for search**
 - **Search on your phone:**
-  - A small Chicago search file (a few MB) holds every address, street, store, restaurant, park and station.
-  - It downloads once, and searching happens in your browser.
-- **Addresses never go online.** If one isn't found on your phone, the site says "not found" instead of asking Photon.
-- **Photon only as a last resort:** you typed a word, it isn't an address, and your phone found nothing.
+  - A Chicago search file (3.8 MB, downloaded the first time you tap the search box, then kept) holds about 540,000 addresses, 10,500 streets, 52,000 intersections and 43,000 places: stores, restaurants, parks, stations and landmarks.
+  - Searching happens in your browser. It handles typos ("millenium park", "wrigley feild"), St/Ave/N/S/W/E in any form, ZIP codes and intersections ("Clark and Division").
+- **Addresses never go online.** If one isn't found on your phone, the site says "Address not found in Chicago data".
+- **Photon only as a last resort:** you typed a word, it isn't an address, and your phone found nothing (or you tap "Search online").
   - Then Photon gets only the words plus the fixed Chicago area, which is the same for everyone.
   - No location goes out, not even rounded. Your phone sorts the results by distance.
-- **Never sent to Photon:** nothing on opening the site, moving the map, directions, navigation, or an empty search box.
-- **Off switch in Settings:** "Online search" can be turned off, so Photon gets zero requests ever.
-- **Privacy note in Settings** listing exactly what's sent where.
+- **Never sent to Photon:** nothing on opening the site, moving the map, directions, navigation, or an empty search box. The tests check this.
+- **Off switch:** "Online search fallback" in Settings (and in Menu › Privacy). Off means Photon gets zero requests ever.
+- **Privacy note** in the menu listing exactly what's sent where.
 
-**Testing before you try it**
-- **Browsers:** desktop, an Android phone simulation, an iPhone simulation (Safari's engine) and the older-browser version.
-- **Navigation:** simulated walks and drives along a route check that the map follows, turns advance, rerouting works and arrival is detected.
-- **Other checks:**
-  - Screen off and back on: location updates quickly, and GPS stops while hidden.
-  - The install button.
-  - Offline loading.
-  - No errors.
-- **Network watch:** every request the site makes is recorded, to prove the privacy rules above hold. For example, an address search must send nothing.
-- **Search comparison:** about 60 real Chicago searches run through both our phone search and Photon: addresses, stores near different spots, landmarks and intersections, including typos. It measures how often each finds the right place and whether "closest" is really closest. We keep improving ours until it holds up against Photon.
-- **Live site:** after it goes live, the tests run again on the real site. The Android app gets the same fixes.
+**Search comparison: our phone search vs Photon** (67 real Chicago searches, full table in `tests/search-benchmark.md`)
+
+| | Phone search | Photon |
+|---|---|---|
+| Addresses (right number on the right street) | 22 of 22 | 21 of 22 |
+| Stores and chains (right chain first) | 21 of 21 | 21 of 21 |
+| Closest branch really the closest | 21 of 21 | (reference) |
+| Landmarks, intersections, typos (right spot) | 23 of 24 | 17 of 24 |
+| **Total** | **66 of 67 (99%)** | **59 of 67 (88%)** |
+| Typical time | about 30 ms, no internet | about 120 ms, over the internet |
+
+- Photon was tested at its best (we gave it the test location; the app never does). Our search still came out ahead, mostly on intersections and typos.
+- The one miss: "O'Hare" finds the O'Hare neighbourhood rather than the airport terminals. Photon does the same.
+
+**Testing results**
+- **Browsers:** desktop Chrome, a Galaxy S24 simulation, an iPhone 15 simulation (Safari's engine) and the older-browser version, all passing: 56, 56, 50 and 50 checks.
+- **Navigation:** simulated walks and drives check that the map follows, turns advance, rerouting works and arrival is detected.
+- **Other checks:** screen off and back on, GPS stopping while hidden, the install button, offline loading, no errors.
+- **Network watch:** every request is recorded. Address, store and landmark searches sent nothing online. A made-up word sent exactly one request to Photon, with no location in it.
+- **Live site:** the same tests run again on the real site after each update. The Android app gets the same fixes.
 
 ## 5. Known limits
 
