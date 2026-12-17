@@ -1,4 +1,5 @@
-# Builds the Chicago road graph used by the in-browser router (gps-maps/web/router-worker.js).
+# Builds the Chicago road graph used by the in-browser router (gps-maps/web/router-worker.js)
+# and the local search index (gps-maps/web/search-worker.js) from the same OSM extract.
 # Called by gps-maps-pages.yml and gps-maps.yml; can also be run by hand.
 name: GPS Maps graph
 
@@ -67,9 +68,21 @@ jobs:
           # Wicker Park -> Millennium Park (destination among park paths)
           node gps-maps/graph/test/test_router.js out/chicago-graph.gmg -87.6776,41.9088 -87.6226,41.8826
 
+      - name: Build local search index (addresses, streets, places)
+        run: |
+          python3 gps-maps/graph/build_search.py osm/chicago.osm.pbf out/chicago-search.gms
+          ls -la out
+          size=$(stat -c %s out/chicago-search.gms)
+          [ "$size" -lt 8000000 ] || { echo "::error::search index too large: $size bytes"; exit 1; }
+
+      - name: Test local search on the real index
+        run: node gps-maps/graph/test/test_search.js out/chicago-search.gms
+
       - uses: actions/upload-artifact@v4
         with:
           name: chicago-graph
-          path: out/chicago-graph.gmg
+          path: |
+            out/chicago-graph.gmg
+            out/chicago-search.gms
           if-no-files-found: error
           retention-days: 30

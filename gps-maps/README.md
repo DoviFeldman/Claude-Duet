@@ -6,7 +6,7 @@ GitHub Pages, and routing runs in the browser on a road graph built by GitHub Ac
 
 | Part | What it is |
 |---|---|
-| `web/` | PWA built on MapLibre GL JS with OpenStreetMap vector tiles (OpenFreeMap online, or your own PMTiles extract). It has a search box (Photon, Nominatim fallback, biased to Chicago), a blue location dot with accuracy circle, A→B routing with a turn list ("Quiet & straight", "Fastest", "Bike") and "download area for offline". |
+| `web/` | PWA built on MapLibre GL JS with OpenStreetMap vector tiles (OpenFreeMap online, or your own PMTiles extract). It has an on-device search box (a Chicago index of addresses, streets, intersections and places built from OSM; Photon only as an optional fallback for words, never for addresses, with no location sent), a blue location dot with accuracy circle, A→B routing with a turn list ("Quiet & straight", "Fastest", "Bike") and "download area for offline". |
 | `graph/` | `build_graph.py` turns an OSM extract into a compact road graph (`web/data/chicago-graph.gmg`, built in CI). `web/router-worker.js` loads it and runs A* in a Web Worker. |
 | `router/` | Docker Compose stack: **GraphHopper** with a *quiet roads + few turns* car profile, and **nginx**, which serves the web app, the `/api` router and the `/tiles` map file. Setup is one command. |
 | `android/` | Native Kotlin app (minSdk 26, targetSdk 34). It uses **GPS_PROVIDER only**: no Play Services, no FusedLocation, no AndroidX, no dependencies. It shows the bundled web app in a WebView and feeds it native GPS fixes. It also has offline PMTiles maps, a Settings screen and a home-screen widget (lat/lon, accuracy, satellites). |
@@ -22,9 +22,15 @@ Open the Pages URL of this repo (`https://<owner>.github.io/<repo>/`), allow loc
 for a place, tap **Directions**, then **Start**. Test links: `…/#route=41.9088,-87.6776;41.7943,-87.5966;quiet`
 opens a route between two `lat,lon` points (mode: `quiet`, `fastest` or `bike`).
 
-* **Search** only returns places inside the Chicago routing area and lists them nearest
-  first with the distance from you, so "Walgreens" or "Starbucks" shows the closest branches.
-  Suggestions appear as you type (Photon); Nominatim is only asked when you press Enter.
+* **Search** runs on the phone: `graph/build_search.py` turns the Chicago OSM extract into
+  `data/chicago-search.gms` (gzipped addresses, streets, intersections and named places), which is
+  downloaded the first time you tap the search box and cached. Results are nearest first with the
+  distance from you, so "Walgreens" or "Starbucks" shows the closest branches; typos, St/Ave/N/S
+  abbreviations and "Clark and Division" intersections work. Only if a *word* query finds nothing
+  locally (or you tap "Search online") is Photon asked, with just the words and the fixed Chicago
+  box (no location); addresses and numbers are never sent. Menu › Privacy turns that fallback off.
+  `tests/search-benchmark.js` compares local search with Photon on ~65 queries (results in
+  `tests/search-benchmark.md`).
 * **Navigation** (after Start): the map follows you with the direction of travel up (compass
   button: north up), the banner shows the next turn and the distance to it, the bottom bar the
   time, distance and arrival time left. The part already travelled turns grey. More than ~35 m
@@ -151,8 +157,9 @@ The `quiet` profile is in [`router/graphhopper/custom_models/quiet.json`](router
 
 Edit the file, then run `./setup.sh --rebuild`.
 
-Search uses the public Photon instance (`photon.komoot.io`, OSM data, no Google) by default.
-You can point it at your own Photon or Nominatim in Settings.
+Search runs on the device from the local index. The optional online fallback uses the public
+Photon instance (`photon.komoot.io`, OSM data, no Google); you can point it at your own Photon or
+Nominatim in Settings, or switch it off.
 
 ---
 

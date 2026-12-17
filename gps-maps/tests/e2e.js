@@ -261,21 +261,23 @@ function pickDevice(names) {
   const state = () => page.evaluate(() => window.gpsMaps.getState());
   const evalq = (fn, arg) => page.evaluate(fn, arg);
 
-  async function searchFor(q, typeDelay) {
+  async function searchFor(q, typeDelay, logRe) {
     await page.fill("#searchInput", "");
     await page.click("#searchInput");
-    const before = searchRequests.length;
+    const before = searchRequests.length, m0 = logs.length;
     if (typeDelay) await page.type("#searchInput", q, { delay: typeDelay });
     else await page.fill("#searchInput", q);
-    await waitLog(new RegExp('GPSMAPS search "' + q + '"'), 20000, 0).catch(() => null);
+    const esc = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    await waitLog(logRe || new RegExp('GPSMAPS search (local|online) "' + esc + '"'), 30000, m0).catch(() => null);
     await page.waitForFunction(() => document.querySelectorAll("#searchResults li").length > 0 &&
       !document.getElementById("searchResults").classList.contains("hidden"), null, { timeout: 20000 });
-    await page.waitForTimeout(200);
+    await page.waitForTimeout(300);
     const items = await page.$$eval("#searchResults li", (lis) => lis.map((l) => ({
       text: l.textContent, name: (l.querySelector(".r-name") || {}).textContent, dist: l.getAttribute("data-dist"),
       tier: l.getAttribute("data-tier"), lat: +l.getAttribute("data-lat"), lon: +l.getAttribute("data-lon"),
-      distLabel: (l.querySelector(".r-dist") || {}).textContent })));
-    return { items: items.filter((i) => i.dist != null), all: items, requests: searchRequests.slice(before) };
+      src: l.getAttribute("data-src"), cls: l.className, distLabel: (l.querySelector(".r-dist") || {}).textContent })));
+    return { items: items.filter((i) => i.dist != null), all: items, requests: searchRequests.slice(before),
+      note: items.filter((i) => /r-empty/.test(i.cls)).map((i) => i.text).join(" | ") };
   }
   function sortedByTierThenDist(items) {
     for (let i = 1; i < items.length; i++) {
@@ -340,30 +342,70 @@ function pickDevice(names) {
       await page.click("#installClose");
     }
 
-    // ---------- search: a place ----------
+    // ---------- privacy: nothing is sent to a geocoder unless needed ----------
+    check("no online search request on load", searchRequests.length === 0, searchRequests.join(" "));
+    await page.click("#searchInput");
+    await page.type("#searchInput", "W", { delay: 50 });
+    await page.fill("#searchInput", "");
+    await page.waitForTimeout(1200);
+    const box0 = await page.locator("#map").boundingBox();
+    await page.mouse.move(box0.x + box0.width / 2, box0.y + box0.height * 0.7);
+    await page.mouse.down();
+    await page.mouse.move(box0.x + box0.width / 2 - 120, box0.y + box0.height * 0.7 - 80, { steps: 8 });
+    await page.mouse.up();
+    await page.waitForTimeout(1500);
+    check("no online search request for empty input or map pan", searchRequests.length === 0, searchRequests.join(" "));
+    await waitLog(/GPSMAPS search index loaded/, 30000, 0).then((l) => check("local search index loaded (lazily, on first search)", true, l),
+      (e) => check("local search index loaded (lazily, on first search)", false, e.message));
+
+    // ---------- search: a place, from the local index ----------
     let sr = await searchFor("Millennium Park");
-    const req = sr.requests.filter((u) => /photon/.test(u) && /[?&]lat=/.test(u)).pop() || "";
-    const ru = req ? new URL(req) : null;
-    check("search request limited to Chicago and biased to you",
-      ru && ru.searchParams.get("bbox") === AREA.join(",") && Math.abs(+ru.searchParams.get("lat") - HERE.latitude) < 1e-3 &&
-      Math.abs(+ru.searchParams.get("lon") - HERE.longitude) < 1e-3 && ru.searchParams.has("location_bias_scale"), req.replace(/^.*\?/, "?"));
-    check("place search: results, all in the Chicago area", sr.items.length > 0 && sr.items.every(inArea),
-      sr.items.length + " results: " + sr.items.slice(0, 4).map((i) => i.name + " " + i.distLabel).join(" | "));
+    check("place search: local results, all in the Chicago area, no online request",
+      sr.items.length > 0 && sr.items.every(inArea) && sr.items.every((i) => i.src === "local") && sr.requests.length === 0,
+      sr.items.length + " results: " + sr.items.slice(0, 4).map((i) => i.name + " " + i.distLabel).join(" | ") + "; online requests: " + sr.requests.length);
     check("place search: best match first, then nearest first, distance shown",
       /^millennium park$/i.test(sr.items[0] && sr.items[0].name) && sortedByTierThenDist(sr.items) && sr.items.every((i) => /\d/.test(i.distLabel || "")),
       sr.items.slice(0, 5).map((i) => "t" + i.tier + " " + i.dist + "m").join(", "));
+    check("'Search online' row offered for word queries", sr.all.some((i) => /r-online/.test(i.cls)), "");
     await shot("03-search-place.png", true);
 
     // ---------- search: a chain, typed character by character ----------
     sr = await searchFor("Walgreens", 90);
-    const typedReqs = sr.requests.filter((u) => /photon/.test(u)).length;
-    check("search as you type is debounced", typedReqs >= 1 && typedReqs <= 4, typedReqs + " requests (2 per search) for 9 keystrokes");
-    check("chain search: several branches, all in Chicago", sr.items.length >= 2 && sr.items.every(inArea) && sr.items.every((i) => /walgreens/i.test(i.name)),
+    check("chain search: typed letter by letter, local only, zero online requests", sr.requests.length === 0, sr.requests.length + " online requests for 9 keystrokes");
+    check("chain search: several branches, all in Chicago", sr.items.length >= 2 && sr.items.every(inArea) && sr.items.filter((i) => /walgreens/i.test(i.name)).length >= 2,
       sr.items.length + " results: " + sr.items.slice(0, 5).map((i) => i.name + " " + i.distLabel).join(" | "));
     const dists = sr.items.filter((i) => i.tier === "0").map((i) => +i.dist);
     check("chain search: closest first", dists.length >= 2 && dists.every((d, i) => !i || d >= dists[i - 1]) && dists[0] < 5000,
       dists.slice(0, 8).join(", ") + " m");
     await shot("04-search-chain.png", true);
+
+    // ---------- addresses: local only, never online ----------
+    for (const [q, re] of [["233 S Wacker Dr", /^233 S(outh)? Wacker Dr/i], ["1060 W Addison", /^1060 W(est)? Addison/i]]) {
+      sr = await searchFor(q);
+      check("address \"" + q + "\" resolves locally, zero online requests", sr.items.length && re.test(sr.items[0].name) && sr.items[0].src === "local" && sr.requests.length === 0,
+        sr.items.slice(0, 3).map((i) => i.name + " (" + i.distLabel + ")").join(" | ") + "; online requests: " + sr.requests.length);
+    }
+    await shot("04b-search-address.png", true);
+    sr = await searchFor("99999 Nowhere Blvd", 0, /GPSMAPS search local "99999 Nowhere Blvd"/);
+    await page.waitForTimeout(1200);
+    check("unknown address: 'Address not found in Chicago data', nothing sent online", /Address not found in Chicago data/.test(sr.note) && searchRequests.length === 0,
+      sr.note + "; total online requests so far: " + searchRequests.length);
+
+    // ---------- a word the local data does not know: exactly one online request, coarse position ----------
+    const junk = "Qwzxkvbnm";
+    sr = await searchFor(junk, 0, new RegExp('GPSMAPS search online "' + junk + '"'));
+    await page.waitForTimeout(1500);
+    const onl = searchRequests.slice();
+    const ou = onl[0] ? new URL(onl[0]) : null;
+    const dec = (v) => (String(v).split(".")[1] || "").length;
+    const params = ou ? Array.from(ou.searchParams.keys()) : [];
+    check("unknown word: exactly one online request, only the words + fixed Chicago box, no location",
+      onl.length === 1 && ou && ou.searchParams.get("q") === junk && ou.searchParams.get("bbox") === AREA.join(",") &&
+      !params.some((k) => /^(lat|lon|lng|location_bias_scale|zoom|viewbox_center)$/i.test(k)) &&
+      !/41\.9\d|87\.6\d/.test(onl[0].replace(ou.searchParams.get("bbox"), "")),
+      onl.map((u) => u.replace(/^.*\?/, "?")).join(" "));
+    void dec;
+    const onlineCount = searchRequests.length;
 
     // back to Millennium Park and route to it
     sr = await searchFor("Millennium Park");
@@ -527,6 +569,29 @@ function pickDevice(names) {
     await shot("12-nav-arrived.png", true);
     st = await state();
     check("after navigation: GPS watch keeps running", st.watch.id != null, JSON.stringify(st.watch));
+
+    check("no online search request during routing and navigation", searchRequests.length === onlineCount, (searchRequests.length - onlineCount) + " extra requests");
+
+    // ---------- online fallback switched off: zero requests ----------
+    await page.click("#arrDone").catch(() => {});
+    await page.click("#menuBtn");
+    await page.waitForTimeout(400);
+    await page.click("#miPrivacy");
+    await page.waitForSelector("#privacyDlg:not(.hidden)");
+    const privTxt = await page.textContent("#privacyDlg");
+    const privOn = await evalq(() => document.getElementById("privOnline").checked);
+    await page.waitForTimeout(300);
+    await shot("13a-privacy.png", true);
+    await page.click("#privOnline");
+    await page.click("#privClose");
+    check("Privacy section explains what is sent where; online fallback on by default", privOn && /No location is sent/.test(privTxt) && /OpenFreeMap/.test(privTxt) && /never/i.test(privTxt), privTxt.replace(/\s+/g, " ").slice(0, 100));
+    sr = await searchFor("Zzqxwvutk", 0, /GPSMAPS search local "Zzqxwvutk"/);
+    await page.waitForTimeout(1500);
+    sr = await searchFor("Walgreens");
+    await page.waitForTimeout(500);
+    check("online fallback off: zero online requests, local search still works", searchRequests.length === onlineCount && sr.items.length > 0 && !sr.all.some((i) => /r-online/.test(i.cls)),
+      (searchRequests.length - onlineCount) + " extra requests; " + sr.items.length + " local results");
+    await evalq(() => localStorage.setItem("gpsmaps.onlineSearch", "1"));
 
     // ---------- reload: last known position at once, before any GPS fix ----------
     await evalq(() => sessionStorage.setItem("geoShim", JSON.stringify({ mode: "fake", silent: true })));

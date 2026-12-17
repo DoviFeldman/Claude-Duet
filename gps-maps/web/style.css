@@ -149,3 +149,9 @@ body.navigating .maplibregl-ctrl-bottom-left { margin-bottom: calc(80px + var(--
   display: flex; align-items: center; padding: 8px 8px 8px 16px; font-size: 14px; white-space: nowrap; }
 .updatebar .btn { margin-left: 12px; }
 #headingBtn svg { transition: transform .3s; }
+
+.results .r-online { color: var(--blue); font-size: 14px; border-top: 1px solid #f1f3f4; }
+.dialog-card label.check { display: flex; align-items: center; color: var(--text); font-size: 14px; }
+.dialog-card label.check input { display: inline-block; width: auto; margin: 0 10px 0 0; }
+.privacy-card p { margin: 0 0 10px; font-size: 14px; line-height: 1.45; color: var(--text); }
+.privacy-card code { font-size: 12px; }

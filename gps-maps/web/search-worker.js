@@ -1,0 +1,257 @@
+/* Local search over the Chicago index built by graph/build_search.py: addresses, streets,
+ * postcodes and named places, matched by word prefixes (one typo allowed when nothing
+ * matches exactly) and ranked by how well the name matches, then by distance from the
+ * user. Runs in a Web Worker (or on the main thread in old WebViews); nothing leaves
+ * the device. Plain ES5 for old WebViews.
+ */
+(function (root) {
+  "use strict";
+  var IDX = null;
+  var D2R = Math.PI / 180;
+
+  var ABBR = { north: "n", south: "s", east: "e", west: "w", street: "st", avenue: "ave", av: "ave",
+    drive: "dr", boulevard: "blvd", road: "rd", place: "pl", court: "ct", parkway: "pkwy", lane: "ln",
+    terrace: "ter", highway: "hwy", expressway: "expy", square: "sq", saint: "st", mount: "mt",
+    northeast: "ne", northwest: "nw", southeast: "se", southwest: "sw" };
+  var DROP = { chicago: 1, il: 1, illinois: 1, usa: 1, us: 1 };
+
+  function norm(s) {
+    s = String(s || "").toLowerCase();
+    if (s.normalize) s = s.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    return s.replace(/&/g, " and ").replace(/['\u2019.]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+  }
+  function tokens(s) {
+    var t = norm(s).split(" "), out = [];
+    for (var i = 0; i < t.length; i++) if (t[i]) out.push(ABBR[t[i]] || t[i]);
+    return out;
+  }
+  function dist(aLon, aLat, bLon, bLat) {
+    var x = (bLon - aLon) * Math.cos((aLat + bLat) / 2 * D2R), y = bLat - aLat;
+    return Math.sqrt(x * x + y * y) * 111195;
+  }
+  function lev1(a, b) { // edit distance <= 1 ?
+    if (a === b) return true;
+    var la = a.length, lb = b.length;
+    if (Math.abs(la - lb) > 1) return false;
+    if (la === lb) { // one swap of neighbours ("feild" -> "field")
+      for (var x = 0; x < la - 1; x++) if (a.charAt(x) !== b.charAt(x)) {
+        if (a.charAt(x) === b.charAt(x + 1) && a.charAt(x + 1) === b.charAt(x) && a.slice(x + 2) === b.slice(x + 2)) return true;
+        break;
+      }
+    }
+    var i = 0, j = 0, e = 0;
+    while (i < la && j < lb) {
+      if (a.charAt(i) === b.charAt(j)) { i++; j++; continue; }
+      if (++e > 1) return false;
+      if (la > lb) i++; else if (lb > la) j++; else { i++; j++; }
+    }
+    return e + (la - i) + (lb - j) <= 1;
+  }
+  // does query token q match index token t? exact pass: prefix; fuzzy pass: one typo
+  function tokMatch(q, t, fuzzy) {
+    if (t.lastIndexOf(q, 0) === 0) return true;
+    if (!fuzzy || q.length < 4) return false;
+    return lev1(q, t) || (t.length > q.length && lev1(q, t.slice(0, q.length)));
+  }
+  function allMatch(qt, tt, fuzzy) {
+    for (var i = 0; i < qt.length; i++) {
+      var ok = false;
+      for (var j = 0; j < tt.length && !ok; j++) ok = tokMatch(qt[i], tt[j], fuzzy);
+      if (!ok) return false;
+    }
+    return true;
+  }
+  function undelta(a) { var out = new Array(a.length), v = 0; for (var i = 0; i < a.length; i++) { v += a[i]; out[i] = v; } return out; }
+
+  function decompress(buf) {
+    var u8 = new Uint8Array(buf);
+    if (u8[0] === 0x1f && u8[1] === 0x8b) {
+      if (!root.fflate) throw new Error("gzip decoder missing");
+      u8 = root.fflate.gunzipSync(u8);
+    }
+    return root.fflate && root.fflate.strFromU8 ? root.fflate.strFromU8(u8) : new TextDecoder().decode(u8);
+  }
+
+  function load(buffer) {
+    var t0 = Date.now();
+    var d = JSON.parse(decompress(buffer));
+    if (d.v !== 1) throw new Error("unknown search index version");
+    var streets = [], pois = [], naddr = 0, pcSum = {};
+    for (var i = 0; i < d.streets.length; i++) {
+      var s = d.streets[i], sm = s[1], lons = [], lats = [], vlon = 0, vlat = 0;
+      for (var k = 0; k < sm.length; k += 2) { vlon += sm[k]; vlat += sm[k + 1]; lons.push(vlon / 1e5); lats.push(vlat / 1e5); }
+      var hns = s[2] ? s[2].split(",") : [];
+      var st = { name: s[0], toks: tokens(s[0]), lons: lons, lats: lats, hns: hns, hnl: null,
+        alat: undelta(s[3]), alon: undelta(s[4]), apc: s[5] };
+      naddr += hns.length;
+      for (k = 0; k < hns.length; k++) {
+        var pc = d.pc[st.apc[k]];
+        if (!pc) continue;
+        var acc = pcSum[pc] || (pcSum[pc] = [0, 0, 0]);
+        acc[0] += st.alon[k]; acc[1] += st.alat[k]; acc[2]++;
+      }
+      if (!lons.length && hns.length) { lons.push(st.alon[0] / 1e5); lats.push(st.alat[0] / 1e5); }
+      streets.push(st);
+    }
+    for (i = 0; i < d.pois.length; i++) {
+      var p = d.pois[i], cat = d.cats[p[1]] || "";
+      pois.push({ name: p[0], cat: cat, lon: p[2] / 1e5, lat: p[3] / 1e5, brand: p[4] || "", addr: p[5] || "",
+        nn: tokens(p[0]).join(" "), nb: p[4] ? tokens(p[4]).join(" ") : "",
+        toks: tokens(p[0] + " " + (p[4] || "")), extra: tokens(cat + " " + (p[5] || "")) });
+    }
+    var pcs = {};
+    Object.keys(pcSum).forEach(function (pc) { var a = pcSum[pc]; pcs[pc] = [a[0] / a[2] / 1e5, a[1] / a[2] / 1e5, a[2]]; });
+    IDX = { streets: streets, pois: pois, pcs: pcs, pc: d.pc, bbox: d.bbox, x: d.x || [] };
+    return { streets: streets.length, addresses: naddr, places: pois.length, intersections: IDX.x.length / 4,
+      postcodes: Object.keys(pcs).length, ms: Date.now() - t0 };
+  }
+
+  // "South Wacker Drive" -> "S Wacker Dr"
+  // (direction only as the first word, street type only as the last: "West North Avenue" -> "W North Ave")
+  var DIRS = { n: 1, s: 1, e: 1, w: 1, ne: 1, nw: 1, se: 1, sw: 1 };
+  function short(name) {
+    var w = String(name).split(/\s+/), last = w.length - 1;
+    return w.map(function (x, i) {
+      var a = ABBR[x.toLowerCase()];
+      if (!a || w.length < 3 && i === 0 && DIRS[a]) return x;
+      if (i === 0 && DIRS[a]) return a.toUpperCase();
+      if (i === last && !DIRS[a]) return a.charAt(0).toUpperCase() + a.slice(1);
+      return x;
+    }).join(" ");
+  }
+  function nearestSample(st, o) {
+    var best = 0, bd = Infinity;
+    for (var i = 0; i < st.lons.length; i++) {
+      var dd = dist(o.lon, o.lat, st.lons[i], st.lats[i]);
+      if (dd < bd) { bd = dd; best = i; }
+    }
+    return [st.lons[best], st.lats[best], bd];
+  }
+  // fuzzy pass: every word of the name matches one query word ("millenium park" ~ "millennium park")
+  function sameWords(qt, name) {
+    var nt = name.split(" ");
+    if (nt.length !== qt.length) return false;
+    for (var i = 0; i < nt.length; i++) if (!(qt[i] === nt[i] || (qt[i].length >= 4 && lev1(qt[i], nt[i])))) return false;
+    return true;
+  }
+  function tierOf(qn, qt, nn, nb, toks, extra, fuzzy) {
+    if (nn === qn || (nb && nb === qn)) return 0;
+    if (fuzzy && (sameWords(qt, nn) || (nb && sameWords(qt, nb)))) return 0;
+    if (nn.lastIndexOf(qn, 0) === 0 || (nb && nb.lastIndexOf(qn, 0) === 0)) return 1;
+    if (allMatch(qt, toks, fuzzy)) return 2;
+    if (extra && allMatch(qt, toks.concat(extra), fuzzy)) return 3;
+    return -1;
+  }
+
+  // o = {lon, lat} of the user (or the map). Returns {items, addressLike}.
+  function search(q, o, limit) {
+    if (!IDX) throw new Error("search index not loaded");
+    limit = limit || 12;
+    var qt = tokens(q).filter(function (t) { return !DROP[t]; });
+    var res = [], addressLike = false;
+    if (!qt.length) return { items: [], addressLike: false };
+    var qn = qt.join(" ");
+    // postcode
+    if (qt.length === 1 && /^\d{5}$/.test(qt[0])) {
+      addressLike = true;
+      var pc = IDX.pcs[qt[0]];
+      if (pc) res.push({ name: qt[0], sub: "ZIP code, Chicago area", lon: pc[0], lat: pc[1], kind: "postcode", tier: 0 });
+    }
+    // house number + street
+    var hn = /^\d+[a-z]?$/.test(qt[0]) && qt.length > 1 ? qt[0] : null;
+    if (hn) addressLike = true;
+    var stq = hn ? qt.slice(1).filter(function (t) { return !/^\d{5}$/.test(t); }) : null;
+    for (var pass = 0; pass < 2 && hn && !res.length; pass++) {
+      var fuzzy = pass === 1;
+      for (var i = 0; i < IDX.streets.length; i++) {
+        var st = IDX.streets[i];
+        if (!st.hns.length || !allMatch(stq, st.toks, fuzzy)) continue;
+        var exact = -1, near = -1, nd = Infinity, n0 = parseInt(hn, 10);
+        for (var k = 0; k < st.hns.length; k++) {
+          var h = st.hns[k].toLowerCase();
+          if (h === hn) { exact = k; break; }
+          var n = parseInt(h, 10);
+          if (!isNaN(n) && n % 2 === n0 % 2 && Math.abs(n - n0) < nd) { nd = Math.abs(n - n0); near = k; }
+        }
+        var idx = exact >= 0 ? exact : (nd <= 60 ? near : -1);
+        if (idx < 0) continue;
+        var zip = IDX.pc[st.apc[idx]];
+        res.push({ name: st.hns[idx] + " " + short(st.name), sub: (exact >= 0 ? "Address" : "Nearest number on this street") + (zip ? ", " + zip : ""),
+          lon: st.alon[idx] / 1e5, lat: st.alat[idx] / 1e5, kind: "address", tier: exact >= 0 ? 0 : 1 });
+      }
+    }
+    // a number together with words that are a street name also counts as an address
+    if (!addressLike && /\d/.test(qn)) {
+      var words = qt.filter(function (t) { return !/^\d+[a-z]?$/.test(t); });
+      if (words.length) for (i = 0; i < IDX.streets.length && !addressLike; i++) if (allMatch(words, IDX.streets[i].toks, false)) addressLike = true;
+    }
+    // places and streets by name
+    for (pass = 0; pass < 2 && res.filter(function (r) { return r.kind !== "address" && r.kind !== "postcode"; }).length === 0; pass++) {
+      fuzzy = pass === 1;
+      for (i = 0; i < IDX.pois.length; i++) {
+        var p = IDX.pois[i];
+        var t = tierOf(qn, qt, p.nn, p.nb, p.toks, p.extra, fuzzy);
+        if (t < 0) continue;
+        res.push({ name: p.name, sub: [p.cat, p.addr].filter(Boolean).join(", "), lon: p.lon, lat: p.lat, kind: "place", tier: t + (fuzzy ? 4 : 0) });
+      }
+      if (!hn) for (i = 0; i < IDX.streets.length; i++) {
+        st = IDX.streets[i];
+        t = tierOf(qn, qt, st.toks.join(" "), "", st.toks, null, fuzzy);
+        if (t < 0) continue;
+        var ns = nearestSample(st, o);
+        res.push({ name: st.name, sub: "Street", lon: ns[0], lat: ns[1], kind: "street", tier: t + (fuzzy ? 4 : 0) });
+      }
+    }
+    // intersections: "Clark and Division", "Damen & North", "Halsted / Fullerton", "Clark @ Lake"
+    var raw = String(q).replace(/\s*(&|@|\/|\+)\s*/g, " and ");
+    var it = tokens(raw).filter(function (t) { return !DROP[t]; }), cut = it.indexOf("and");
+    if (!hn && cut > 0 && cut < it.length - 1) {
+      var left = it.slice(0, cut), right = it.slice(cut + 1);
+      for (pass = 0; pass < 2; pass++) {
+        fuzzy = pass === 1;
+        var A = {}, B = {}, na = 0, nb = 0;
+        for (i = 0; i < IDX.streets.length; i++) {
+          if (allMatch(left, IDX.streets[i].toks, fuzzy)) { A[i] = 1; na++; }
+          if (allMatch(right, IDX.streets[i].toks, fuzzy)) { B[i] = 1; nb++; }
+        }
+        var found = 0, X = IDX.x;
+        if (na && nb) for (i = 0; i < X.length; i += 4) {
+          var a = X[i], b = X[i + 1];
+          if (!((A[a] && B[b]) || (A[b] && B[a]))) continue;
+          var sa = A[a] && B[b] ? a : b, sb = sa === a ? b : a;
+          res.push({ name: short(IDX.streets[sa].name) + " & " + short(IDX.streets[sb].name), sub: "Intersection",
+            lon: X[i + 2] / 1e5, lat: X[i + 3] / 1e5, kind: "intersection", tier: fuzzy ? 4 : 0 });
+          found++;
+        }
+        if (found) break;
+      }
+    }
+    for (i = 0; i < res.length; i++) res[i].dist = dist(o.lon, o.lat, res[i].lon, res[i].lat);
+    res.sort(function (a, b) { return a.tier - b.tier || a.dist - b.dist; });
+    // the same place twice (node + building), same name within 60 m
+    var out = [];
+    for (i = 0; i < res.length && out.length < limit; i++) {
+      var dup = false;
+      for (k = 0; k < out.length && !dup; k++) dup = out[k].name === res[i].name && dist(out[k].lon, out[k].lat, res[i].lon, res[i].lat) < 60;
+      if (!dup) out.push(res[i]);
+    }
+    return { items: out, addressLike: addressLike };
+  }
+
+  var api = { load: load, search: search, tokens: tokens };
+  root.GPSSearch = api;
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+
+  var isWorker = typeof WorkerGlobalScope !== "undefined" && root instanceof WorkerGlobalScope;
+  if (isWorker) {
+    root.onmessage = function (ev) {
+      var m = ev.data || {};
+      try {
+        if (m.type === "load") root.postMessage({ type: "loaded", stats: load(m.buffer) });
+        else if (m.type === "search") root.postMessage({ type: "search", id: m.id, ok: true, result: search(m.q, m.origin, m.limit) });
+      } catch (err) {
+        root.postMessage({ type: m.type === "load" ? "loaded" : "search", id: m.id, ok: false, error: String(err && err.message || err) });
+      }
+    };
+  }
+})(typeof self !== "undefined" ? self : this);

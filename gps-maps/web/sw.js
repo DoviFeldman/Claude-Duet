@@ -7,11 +7,11 @@ const VERSION = "dev-3";
 const SHELL = "gpsmaps-shell-" + VERSION;
 const TILES = "gpsmaps-tiles";     // OpenFreeMap tiles/styles/glyphs (cache-first)
 const PMTILES = "gpsmaps-pmtiles"; // whole region .pmtiles files (written by app.js)
-const DATA = "gpsmaps-data";       // road graph for the built-in router
+const DATA = "gpsmaps-data";       // road graph + local search index
 const GRAPH = "data/chicago-graph.gmg";
 
 const SHELL_FILES = [
-  "./", "index.html", "style.css", "app.js", "config.js", "boot.js", "router-worker.js", "manifest.webmanifest",
+  "./", "index.html", "style.css", "app.js", "config.js", "boot.js", "router-worker.js", "search-worker.js", "manifest.webmanifest",
   "vendor/maplibre-gl.js", "vendor/maplibre-gl.css", "vendor/pmtiles.js", "vendor/basemaps.js", "vendor/fflate.min.js",
   "vendor/legacy/maplibre-gl.js", "vendor/legacy/maplibre-gl.css",
   "icons/icon.svg", "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-192.png", "icons/maskable-512.png",
@@ -102,8 +102,8 @@ self.addEventListener("fetch", (e) => {
     return;
   }
 
-  // Road graph: serve the cached copy at once and refresh it in the background.
-  if (url.origin === self.location.origin && /\/data\/[^/]+\.gmg$/.test(url.pathname)) {
+  // Road graph and search index: serve the cached copy at once and refresh it in the background.
+  if (url.origin === self.location.origin && /\/data\/[^/]+\.gm[gs]$/.test(url.pathname)) {
     e.respondWith((async () => {
       const cache = await caches.open(DATA);
       const hit = await cache.match(req, { ignoreSearch: true });

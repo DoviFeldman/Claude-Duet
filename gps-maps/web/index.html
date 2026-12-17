@@ -103,6 +103,7 @@
     <button class="drawer-item" id="miSettings">Settings</button>
     <button class="drawer-item" id="miInstall">Install app / Add to Home Screen</button>
     <button class="drawer-item" id="miAbout">About &amp; attribution</button>
+    <button class="drawer-item" id="miPrivacy">Privacy</button>
     <div id="drawerStatus" class="drawer-status"></div>
   </nav>
 
@@ -124,6 +125,7 @@
         </select>
       </label>
       <label>Server PMTiles URL<input id="setPmtiles" placeholder="tiles/region.pmtiles"></label>
+      <label class="check"><input id="setOnline" type="checkbox"> Online search fallback (Photon) for words not in the Chicago data</label>
       <label>Units
         <select id="setUnits"><option value="auto">Auto</option><option value="metric">km</option><option value="imperial">miles</option></select>
       </label>
@@ -152,6 +154,28 @@
         <p>Open your browser's menu (⋮) and choose <b>Install app</b> or <b>Add to Home screen</b>.</p>
       </div>
       <div class="dialog-actions"><button id="installClose" class="btn primary">OK</button></div>
+    </div>
+  </div>
+
+  <!-- Privacy: exactly what is sent where -->
+  <div id="privacyDlg" class="dialog hidden">
+    <div class="card dialog-card privacy-card">
+      <h3>Privacy</h3>
+      <p><b>No accounts, no analytics, no tracking, no Google.</b></p>
+      <p><b>Search</b> runs on your device: addresses, streets, ZIP codes and places are looked up in the
+        Chicago data from OpenStreetMap that this app downloads once (<code>data/chicago-search.gms</code>).</p>
+      <p>Only when a <b>word</b> you typed is not in that data, and the switch below is on, the typed words are
+        sent to Photon (photon.komoot.io), or to Nominatim (nominatim.openstreetmap.org) if Photon fails and you
+        press Enter. <b>No location is sent</b>, only the words and the fixed Chicago map box that is the same for
+        everyone; the results are sorted by distance on your device. Addresses, house numbers and ZIP codes are
+        <b>never</b> sent online.</p>
+      <label class="check"><input id="privOnline" type="checkbox"> Online search fallback</label>
+      <p><b>Routing and navigation</b> are computed on your device; nothing is sent.</p>
+      <p><b>Map tiles</b> come from OpenFreeMap (tiles.openfreemap.org); like any website it sees your IP address
+        and which map squares are loaded.</p>
+      <p><b>Your location</b> never leaves the device. The last position is kept in this browser only, to show it
+        at once next time.</p>
+      <div class="dialog-actions"><button id="privClose" class="btn primary">Done</button></div>
     </div>
   </div>
 

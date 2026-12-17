@@ -8,9 +8,12 @@ window.GPSMAPS_CONFIG = {
   routerUrl: "",
   // (gzip inside; not named .gz because the Android build would silently gunzip it)
   graphUrl: "data/chicago-graph.gmg",
+  // Local search index (addresses, streets, places; built by CI from the same OSM extract)
+  searchIndexUrl: "data/chicago-search.gms",
   // GraphHopper profile (only used with routerUrl)
   profile: "quiet",
-  // Geocoder: Photon (komoot, OpenStreetMap data) with Nominatim as fallback. No Google.
+  // Online search fallback (only for words the local index does not know; can be switched
+  // off in Privacy): Photon (komoot, OpenStreetMap data), Nominatim after Enter. No Google.
   searchUrl: "https://photon.komoot.io/api",
   searchType: "photon",
   fallbackSearchUrl: "https://nominatim.openstreetmap.org/search",

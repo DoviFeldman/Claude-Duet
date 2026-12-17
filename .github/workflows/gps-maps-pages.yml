@@ -90,6 +90,35 @@ jobs:
         with:
           path: _site
 
+  benchmark:
+    name: Search benchmark (local index vs Photon)
+    needs: graph
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # informational: a Photon outage must not block the deploy
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: chicago-graph
+          path: gps-maps/web/data
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run ~65 Chicago queries through both
+        run: |
+          node gps-maps/tests/search-benchmark.js gps-maps/web/data/chicago-search.gms search-benchmark.md
+          echo "----- BEGIN search-benchmark.md -----"
+          cat search-benchmark.md
+          echo "----- END search-benchmark.md -----"
+          cat search-benchmark.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: search-benchmark
+          path: search-benchmark.md
+
   deploy:
     name: Deploy to GitHub Pages
     needs: build
@@ -136,6 +165,7 @@ jobs:
           curl -fsS "$URL" | grep -q "GPS Maps"
           curl -fsS -o /dev/null -w 'router-worker.js %{http_code} %{size_download} bytes\n' "${URL}router-worker.js"
           curl -fsS -o /dev/null -w 'graph %{http_code} %{size_download} bytes\n' "${URL}data/chicago-graph.gmg"
+          curl -fsS -o /dev/null -w 'search index %{http_code} %{size_download} bytes\n' "${URL}data/chicago-search.gms"
           curl -fsS "${URL}manifest.webmanifest" | python3 -c "import json,sys; m=json.load(sys.stdin); print('manifest', m['name'], m['start_url'], m['display'])"
           curl -fsS "${URL}sw.js" | grep -m1 "^const VERSION"
 

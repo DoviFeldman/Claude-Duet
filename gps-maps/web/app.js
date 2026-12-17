@@ -664,59 +664,103 @@
     return { lon: b[0], lat: b[1], user: false };
   }
 
-  function searchUrl(q, type, baseUrl, o) {
+  // ----- local search: the Chicago index (addresses, streets, places) searched on the device -----
+  const LocalSearch = (function () {
+    let worker = null, ready = null, seq = 0, status = "not loaded";
+    const pending = {};
+    function call(key, msg, transfer, ms) {
+      return withTimeout(new Promise((resolve, reject) => { pending[key] = { resolve, reject }; worker.postMessage(msg, transfer || []); }), ms || 30000);
+    }
+    function load() {
+      if (ready) return ready;
+      const t0 = Date.now();
+      status = "loading";
+      ready = (async () => {
+        const res = await fetch(CFG.searchIndexUrl || "data/chicago-search.gms");
+        if (!res.ok) throw new Error("search data: HTTP " + res.status);
+        const buf = await res.arrayBuffer();
+        let stats;
+        try {
+          if (typeof Worker === "undefined") throw new Error("no Worker support");
+          const parts = await Promise.all(["vendor/fflate.min.js", "search-worker.js"].map((u) =>
+            fetch(u).then((r) => { if (!r.ok) throw new Error(u + ": HTTP " + r.status); return r.text(); })));
+          worker = new Worker(URL.createObjectURL(new Blob([parts[0], "\n", parts[1]], { type: "application/javascript" })));
+          worker.onmessage = (ev) => {
+            const m = ev.data || {}, key = m.type === "loaded" ? "load" : m.id, p = pending[key];
+            if (!p) return;
+            delete pending[key];
+            if (m.ok === false) p.reject(new Error(m.error)); else p.resolve(m);
+          };
+          stats = (await call("load", { type: "load", buffer: buf }, [buf], 60000)).stats;
+        } catch (e) {
+          console.warn("search worker unavailable, searching on the main thread: " + e.message);
+          if (worker) worker.terminate();
+          worker = null;
+          const loadScript = (src) => new Promise((ok, no) => { const el = document.createElement("script"); el.src = src; el.onload = ok; el.onerror = () => no(new Error("cannot load " + src)); document.head.appendChild(el); });
+          if (!window.fflate) await loadScript("vendor/fflate.min.js");
+          if (!window.GPSSearch) await loadScript("search-worker.js");
+          stats = window.GPSSearch.load(buf.byteLength ? buf : await (await fetch(CFG.searchIndexUrl || "data/chicago-search.gms")).arrayBuffer());
+        }
+        status = stats.places + " places, " + stats.addresses + " addresses, " + stats.streets + " streets";
+        console.log("GPSMAPS search index loaded: " + status + " in " + (Date.now() - t0) + " ms" + (worker ? " (worker)" : " (main thread)"));
+        return stats;
+      })();
+      ready.catch((e) => { status = "failed: " + e.message; ready = null; });
+      return ready;
+    }
+    async function search(q, origin) {
+      await load();
+      if (worker) { const id = ++seq; return (await call(id, { type: "search", id, q, origin: { lon: origin.lon, lat: origin.lat } })).result; }
+      return window.GPSSearch.search(q, origin);
+    }
+    return { load, search, status: () => status };
+  })();
+
+  // ----- online fallback (Photon, Nominatim) -----
+  // Only for word queries the local data does not know, never for addresses or numbers,
+  // never when switched off, and with NO location: only the typed words and the fixed
+  // Chicago box from config.js (the same for every user). Results are ranked by distance
+  // here in the browser.
+  const ONLINE_KEY = "gpsmaps.onlineSearch";
+  function onlineAllowed() { return localStorage.getItem(ONLINE_KEY) !== "0"; }
+  function setOnlineAllowed(on) { localStorage.setItem(ONLINE_KEY, on ? "1" : "0"); }
+  function looksLikeAddress(q) { return /^\s*\d+[a-z]?\b/i.test(q) || !/[a-z]{2,}/i.test(q); }
+  function wordQuery(q) { return /[a-z]{3,}/i.test(q) && !looksLikeAddress(q); }
+
+  function searchUrl(q, type, baseUrl) {
     const base = String(baseUrl).replace(/\/+$/, "");
-    if (type === "nominatim") {
+    if (type === "nominatim") { // no position at all, only the fixed Chicago box
       const u = /\/search$/.test(base) ? base : base + "/search";
       const vb = [AREA[0], AREA[3], AREA[2], AREA[1]].join(",");
-      return u + "?format=jsonv2&addressdetails=1&limit=20&viewbox=" + vb + "&bounded=1&q=" + encodeURIComponent(q);
+      return u + "?format=jsonv2&addressdetails=1&limit=15&viewbox=" + vb + "&bounded=1&q=" + encodeURIComponent(q);
     }
-    // o = null: no location bias, only the area (finds well-known places further away)
-    return base + "?limit=" + (o ? 20 : 10) + "&lang=en" + (o ? "&lat=" + o.lat.toFixed(5) + "&lon=" + o.lon.toFixed(5) +
-      "&zoom=16&location_bias_scale=0.1" : "") + "&bbox=" + AREA.join(",") + "&q=" + encodeURIComponent(q);
+    return base + "?limit=20&lang=en&bbox=" + AREA.join(",") + "&q=" + encodeURIComponent(q);
   }
   async function fetchJson(url, signal) {
-    const init = { headers: { Accept: "application/json" } };
+    const init = { headers: { Accept: "application/json" }, credentials: "omit", referrerPolicy: "no-referrer" };
     if (signal) init.signal = signal;
     const r = await withTimeout(fetch(url, init), 8000);
     if (!r.ok) throw new Error("HTTP " + r.status);
     return r.json();
   }
 
-  // Photon is built for search-as-you-type. Nominatim's usage policy forbids autocomplete,
-  // so it is only asked when the user presses Enter (as a fallback, or if chosen in Settings).
+  // One Photon request; Nominatim (its policy forbids autocomplete) only after Enter when
+  // Photon failed.
   async function geocode(q, explicit, signal) {
-    const o = searchOrigin();
-    const primary = CFG.searchType || "photon";
-    const tries = [];
-    if (primary !== "nominatim" || explicit) tries.push([primary, CFG.searchUrl]);
-    if (explicit && primary !== "nominatim" && CFG.fallbackSearchUrl && CFG.fallbackSearchUrl !== CFG.searchUrl) tries.push(["nominatim", CFG.fallbackSearchUrl]);
-    if (!tries.length) return { items: [], note: "Press Enter to search", origin: o };
-    let lastErr = null, empty = null;
+    const o = searchOrigin(); // used only locally, for ranking
+    const tries = [[CFG.searchType || "photon", CFG.searchUrl]];
+    if (explicit && tries[0][0] !== "nominatim" && CFG.fallbackSearchUrl) tries.push(["nominatim", CFG.fallbackSearchUrl]);
+    let lastErr = null;
     for (let i = 0; i < tries.length; i++) {
       try {
-        const type = tries[i][0];
-        let raw;
-        if (type === "photon") {
-          // nearest matches (chains: the closest branches) + the most prominent matches
-          // in the area (e.g. the park itself rather than buildings named after it)
-          const both = await Promise.all([
-            fetchJson(searchUrl(q, type, tries[i][1], o), signal),
-            fetchJson(searchUrl(q, type, tries[i][1], null), signal).catch((e) => { if (e && e.name === "AbortError") throw e; return null; })
-          ]);
-          raw = parseResults(both[0], type).concat(both[1] ? parseResults(both[1], type) : []);
-        } else raw = parseResults(await fetchJson(searchUrl(q, type, tries[i][1], o), signal), type);
-        const items = rankResults(raw, q, o);
-        const res = { items, origin: o, via: tries[i][0] };
-        if (items.length) return res;
-        empty = res;
+        const raw = parseResults(await fetchJson(searchUrl(q, tries[i][0], tries[i][1]), signal), tries[i][0]);
+        return { items: rankResults(raw, q, o), origin: o, via: tries[i][0] };
       } catch (e) {
         if (e && e.name === "AbortError") throw e;
         lastErr = e;
         console.warn("search via " + tries[i][1] + " failed: " + e.message);
       }
     }
-    if (empty) return empty;
     throw lastErr;
   }
 
@@ -778,16 +822,16 @@
 
   function attachSearch(input, list, onPick, extraItems) {
     let timer = null, seq = 0, ctrl = null;
-    const cache = {};
-    function render(items, note) {
+    const onlineCache = {};
+    function render(items, note, onlineQ) {
       list.innerHTML = "";
       const all = (extraItems ? extraItems() : []).concat(items);
-      if (!all.length) list.innerHTML = '<li class="r-empty">' + esc(note || "No results in the Chicago area") + "</li>";
       all.forEach((it) => {
         const li = document.createElement("li");
         if (it.dist != null) {
           li.setAttribute("data-lat", it.lat); li.setAttribute("data-lon", it.lon);
           li.setAttribute("data-dist", Math.round(it.dist)); li.setAttribute("data-tier", it.tier);
+          li.setAttribute("data-src", it.src || "local");
         }
         li.innerHTML = '<span class="r-text"><span class="r-name">' + esc(it.name) + "</span>" +
           (it.sub ? '<span class="r-sub">' + esc(it.sub) + "</span>" : "") + "</span>" +
@@ -795,37 +839,73 @@
         li.addEventListener("click", () => { list.classList.add("hidden"); input.blur(); onPick(it); });
         list.appendChild(li);
       });
-      if (note && all.length) list.insertAdjacentHTML("beforeend", '<li class="r-empty">' + esc(note) + "</li>");
+      if (note) list.insertAdjacentHTML("beforeend", '<li class="r-empty">' + esc(note) + "</li>");
+      if (onlineQ) {
+        const li = document.createElement("li");
+        li.className = "r-online";
+        li.textContent = "Search online for \u201c" + onlineQ + "\u201d";
+        li.addEventListener("click", () => run(onlineQ, true, true));
+        list.appendChild(li);
+      }
       list.classList.remove("hidden");
     }
-    async function run(q, explicit) {
-      const my = ++seq;
+    async function goOnline(q, explicit, my) {
       if (ctrl) ctrl.abort();
       ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-      const o = searchOrigin();
-      const key = (explicit ? "!" : "") + q.toLowerCase() + "@" + o.lat.toFixed(3) + "," + o.lon.toFixed(3);
-      if (cache[key]) { render(cache[key].items, cache[key].note); return; }
+      const key = q.toLowerCase();
       const t0 = Date.now();
       try {
-        const res = await geocode(q, explicit, ctrl && ctrl.signal);
+        const res = onlineCache[key] || await geocode(q, explicit, ctrl && ctrl.signal);
         if (my !== seq) return;
-        cache[key] = res;
-        if (res.via) console.log("GPSMAPS search \"" + q + "\": " + res.items.length + " results in " + (Date.now() - t0) +
-          " ms via " + res.via + ", nearest first from " + (o.user ? "your location" : "the map") + ": " +
-          res.items.slice(0, 4).map((it) => it.name + " " + Math.round(it.dist) + "m").join(", "));
-        render(res.items, res.note);
+        onlineCache[key] = res;
+        res.items.forEach((it) => { it.src = "online"; });
+        console.log("GPSMAPS search online \"" + q + "\": " + res.items.length + " results in " + (Date.now() - t0) + " ms via " + res.via);
+        render(res.items, res.items.length ? "From online search (" + (res.via === "nominatim" ? "Nominatim" : "Photon") + ")" : "No results in the Chicago area");
       } catch (e) {
         if (my !== seq || (e && e.name === "AbortError")) return;
-        render([], "Search unavailable (" + e.message + "). Press Enter to retry.");
+        render([], "Online search unavailable (" + e.message + "). Press Enter to retry.");
       }
+    }
+    async function run(q, explicit, forceOnline) {
+      const my = ++seq;
+      if (ctrl) ctrl.abort();
+      if (forceOnline) {
+        if (onlineAllowed() && wordQuery(q)) return goOnline(q, true, my);
+        return render([], onlineAllowed() ? "Addresses and numbers are only searched in the Chicago data" : "Online search is off (menu \u203a Privacy)");
+      }
+      const o = searchOrigin();
+      const t0 = Date.now();
+      let local = null, err = null;
+      if (LocalSearch.status() === "loading" || LocalSearch.status() === "not loaded") render([], "Loading Chicago search data\u2026");
+      try { local = await LocalSearch.search(q, o); } catch (e) { err = e; console.warn("GPSMAPS local search: " + e.message); }
+      if (my !== seq) return;
+      const addressLike = (local && local.addressLike) || looksLikeAddress(q);
+      if (local) console.log("GPSMAPS search local \"" + q + "\": " + local.items.length + " results in " + (Date.now() - t0) +
+        " ms, nearest first from " + (o.user ? "your location" : "the map") + (addressLike ? ", address" : "") + ": " +
+        local.items.slice(0, 4).map((it) => it.name + " " + Math.round(it.dist) + "m").join(", "));
+      if (local && local.items.length) {
+        render(local.items, null, onlineAllowed() && wordQuery(q) && !addressLike ? q : null);
+        return;
+      }
+      if (addressLike) { render([], "Address not found in Chicago data"); return; }
+      if (!onlineAllowed()) { render([], (err ? "Search data not available" : "No results in Chicago data") + ". Online search is off (menu \u203a Privacy)."); return; }
+      if (!wordQuery(q)) { render([], "No results in Chicago data"); return; }
+      if (!explicit && (CFG.searchType || "photon") === "nominatim") { render([], "Not in the Chicago data. Press Enter to search online."); return; }
+      if (!explicit) {
+        // not known locally: go online only once the user has stopped typing
+        render([], "Not in the Chicago data \u2013 searching online\u2026");
+        await new Promise((r) => setTimeout(r, 700));
+        if (my !== seq) return;
+      }
+      goOnline(q, explicit, my);
     }
     input.addEventListener("input", () => {
       clearTimeout(timer);
       const q = input.value.trim();
-      if (q.length < 2) { seq++; list.classList.add("hidden"); return; }
+      if (q.length < 2) { seq++; if (ctrl) ctrl.abort(); list.classList.add("hidden"); return; }
       const coords = parseCoords(q);
       if (coords) { seq++; render(coords); return; }
-      timer = setTimeout(() => run(q, false), 250); // debounced search-as-you-type
+      timer = setTimeout(() => run(q, false), 150); // debounced search-as-you-type (local)
     });
     input.addEventListener("keydown", (e) => {
       if (e.key === "Escape") list.classList.add("hidden");
@@ -835,7 +915,7 @@
         if (q.length >= 2 && !parseCoords(q)) run(q, true);
       }
     });
-    if (extraItems) input.addEventListener("focus", () => render([]));
+    input.addEventListener("focus", () => { LocalSearch.load().catch(() => {}); if (extraItems) render([]); });
   }
 
   // ---------- place / pin ----------
@@ -1415,7 +1495,8 @@
   function updateDrawerStatus() {
     const loc = myLoc ? myLoc.lat.toFixed(5) + ", " + myLoc.lon.toFixed(5) + " ±" + Math.round(myLoc.acc || 0) + " m (" + myLoc.source + ")" : "no fix yet";
     const router = CFG.routerUrl ? "GraphHopper " + routerBase() : Router.status();
-    $("drawerStatus").innerHTML = "Map: " + esc(mapMode) + "<br>Routing: " + esc(router) + "<br>Location: " + esc(loc);
+    $("drawerStatus").innerHTML = "Map: " + esc(mapMode) + "<br>Routing: " + esc(router) + "<br>Search: " + esc(LocalSearch.status()) +
+      (onlineAllowed() ? " + online fallback" : ", online off") + "<br>Location: " + esc(loc);
   }
 
   function openSettings() {
@@ -1428,6 +1509,7 @@
     $("setMapSource").value = CFG.mapSource || "auto";
     $("setPmtiles").value = CFG.pmtilesUrl || "";
     $("setUnits").value = CFG.units || "auto";
+    $("setOnline").checked = onlineAllowed();
     $("settingsDlg").classList.remove("hidden");
   }
   function saveSettings() {
@@ -1437,6 +1519,7 @@
       mapSource: $("setMapSource").value, pmtilesUrl: $("setPmtiles").value.trim(), units: $("setUnits").value
     };
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
+    setOnlineAllowed($("setOnline").checked);
     location.reload();
   }
 
@@ -1474,6 +1557,9 @@
     $("navEnd").onclick = () => endNav("ended by user");
     $("navStepsBtn").onclick = () => $("navSteps").classList.toggle("hidden");
     $("miInstall").onclick = installApp;
+    $("miPrivacy").onclick = () => { closeDrawer(); $("privOnline").checked = onlineAllowed(); $("privacyDlg").classList.remove("hidden"); };
+    $("privClose").onclick = () => { setOnlineAllowed($("privOnline").checked); $("privacyDlg").classList.add("hidden"); };
+    $("privOnline").onchange = () => setOnlineAllowed($("privOnline").checked);
     $("installClose").onclick = () => $("installDlg").classList.add("hidden");
     $("layersBtn").onclick = downloadOffline;
     $("menuBtn").onclick = openDrawer;
@@ -1482,7 +1568,7 @@
     $("miSettings").onclick = openSettings;
     $("miAbout").onclick = () => {
       closeDrawer();
-      toast("Map data © OpenStreetMap contributors. Tiles: OpenFreeMap / Protomaps. Routing: built-in (OSM road graph) or GraphHopper. Search: Photon/Nominatim. No Google services.", 7000);
+      toast("Map data © OpenStreetMap contributors. Tiles: OpenFreeMap / Protomaps. Routing and search: on your device (OpenStreetMap data); online search fallback: Photon / Nominatim. No Google services. See menu › Privacy.", 8000);
     };
     $("setCancel").onclick = () => $("settingsDlg").classList.add("hidden");
     $("setSave").onclick = saveSettings;
