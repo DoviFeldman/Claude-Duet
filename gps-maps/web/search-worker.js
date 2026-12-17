@@ -61,6 +61,8 @@
     }
     return true;
   }
+  function noThe(s) { return s.lastIndexOf("the ", 0) === 0 ? s.slice(4) : s; }
+  function wordPrefix(s, q) { return s === q || s.lastIndexOf(q + " ", 0) === 0; }
   function undelta(a) { var out = new Array(a.length), v = 0; for (var i = 0; i < a.length; i++) { v += a[i]; out[i] = v; } return out; }
 
   function decompress(buf) {
@@ -95,8 +97,9 @@
     }
     for (i = 0; i < d.pois.length; i++) {
       var p = d.pois[i], cat = d.cats[p[1]] || "";
+      if (p[4] === 1) p[4] = p[0]; // brand tag equal to the name
       pois.push({ name: p[0], cat: cat, lon: p[2] / 1e5, lat: p[3] / 1e5, brand: p[4] || "", addr: p[5] || "",
-        nn: tokens(p[0]).join(" "), nb: p[4] ? tokens(p[4]).join(" ") : "",
+        nn: noThe(tokens(p[0]).join(" ")), nb: p[4] ? noThe(tokens(p[4]).join(" ")) : "",
         toks: tokens(p[0] + " " + (p[4] || "")), extra: tokens(cat + " " + (p[5] || "")) });
     }
     var pcs = {};
@@ -138,7 +141,7 @@
     return true;
   }
   function tierOf(qn, qt, nn, nb, toks, extra, fuzzy, qfull) {
-    if (nn === qn || (nb && nb === qn) || (qfull && nn === qfull)) return 0;
+    if (nn === qn || (nb && nb === qn) || (qfull && nn === qfull) || nn === noThe(qn)) return 0;
     if (fuzzy && (sameWords(qt, nn) || (nb && sameWords(qt, nb)))) return 0;
     if (nn.lastIndexOf(qn, 0) === 0 || (nb && nb.lastIndexOf(qn, 0) === 0)) return 1;
     if (allMatch(qt, toks, fuzzy)) {
@@ -220,8 +223,17 @@
     // places and streets by name
     for (pass = 0; pass < 2 && res.filter(function (r) { return r.kind !== "address" && r.kind !== "postcode"; }).length === 0; pass++) {
       fuzzy = pass === 1;
+      // a chain ("Home Depot", "Mariano's"): every branch counts as an exact match, nearest first,
+      // whether it is called "The Home Depot" or "Mariano's Fresh Market"
+      var chain = false, qb = noThe(qn);
+      for (i = 0; i < IDX.pois.length && !chain; i++) if (IDX.pois[i].nb === qb) chain = true;
       for (i = 0; i < IDX.pois.length; i++) {
         var p = IDX.pois[i];
+        if (chain && (wordPrefix(p.nn, qb) || wordPrefix(p.nb, qb))) {
+          res.push({ name: p.name, sub: [p.cat, p.addr].filter(Boolean).join(", "), lon: p.lon, lat: p.lat, kind: "place",
+            tier: MINOR.test(p.cat) ? 0.5 : 0 });
+          continue;
+        }
         var t = tierOf(qn, qt, p.nn, p.nb, p.toks, p.extra, fuzzy, qfull);
         if (t < 0) continue;
         res.push({ name: p.name, sub: [p.cat, p.addr].filter(Boolean).join(", "), lon: p.lon, lat: p.lat, kind: "place",

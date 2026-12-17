@@ -38,6 +38,11 @@ ids_c = [node(41.8960, -87.6311), x, node(41.9110, -87.6330)]
 ids_d = [node(41.9036, -87.6400), x, node(41.9036, -87.6250)]
 ways.append((len(ways) + 1, ids_c, {"highway": "secondary", "name": "North Clark Street"}))
 ways.append((len(ways) + 1, ids_d, {"highway": "secondary", "name": "West Division Street"}))
+# chains whose nearby branches are named differently from the far ones
+node(41.9090, -87.6760, {"shop": "doityourself", "name": "The Home Depot", "brand": "The Home Depot"})
+node(41.7000, -87.7000, {"shop": "doityourself", "name": "Home Depot"})
+node(41.9095, -87.6790, {"shop": "supermarket", "name": "Mariano's Fresh Market"})
+node(41.7100, -87.7100, {"shop": "supermarket", "name": "Mariano's", "brand": "Mariano's"})
 # Willis Tower, Wrigley Field (addresses on buildings), some house addresses
 way([(41.8786, -87.6362), (41.8786, -87.6354), (41.8792, -87.6354), (41.8792, -87.6362)],
     {"building": "yes", "name": "Willis Tower", "addr:housenumber": "233", "addr:street": "South Wacker Drive",

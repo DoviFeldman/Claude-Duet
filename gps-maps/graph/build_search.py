@@ -17,7 +17,7 @@ delta-encoded [lon, lat] points about every 300 m along the street (for "nearest
 this street"), `numbers` = comma-joined house numbers sorted numerically with `dlat` /
 `dlon` their delta-encoded positions and `postcodes` indices into "pc".
 POIs: shops, amenities, parks, stations, landmarks, named buildings and neighbourhoods
-with a category label index, the brand when it differs from the name, and a short
+with a category label index, the brand (1 when it equals the name), and a short
 address ("233 S Wacker Dr") when tagged.
 """
 import argparse
@@ -163,7 +163,7 @@ class Collector(osmium.SimpleHandler):
         ci = self.cats.setdefault(label, len(self.cats))
         brand = tags.get("brand") or ""
         if brand == name:
-            brand = ""
+            brand = 1   # "brand = name": marks a chain branch without repeating the name
         addr = (hn + " " + short_street(st)) if hn and st else ""
         self.pois.append([name, ci, round(lon * 1e5), round(lat * 1e5), brand or 0, addr or 0])
 
