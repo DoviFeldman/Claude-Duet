@@ -8,13 +8,18 @@ window.GPSMAPS_CONFIG = {
   routerUrl: "",
   // (gzip inside; not named .gz because the Android build would silently gunzip it)
   graphUrl: "data/chicago-graph.gmg",
+  // Local search index (addresses, streets, places; built by CI from the same OSM extract)
+  searchIndexUrl: "data/chicago-search.gms",
   // GraphHopper profile (only used with routerUrl)
   profile: "quiet",
-  // Geocoder: Photon (komoot, OpenStreetMap data) with Nominatim as fallback. No Google.
+  // Online search fallback (only for words the local index does not know; can be switched
+  // off in Privacy): Photon (komoot, OpenStreetMap data), Nominatim after Enter. No Google.
   searchUrl: "https://photon.komoot.io/api",
   searchType: "photon",
   fallbackSearchUrl: "https://nominatim.openstreetmap.org/search",
-  // Search results are biased towards this point (Chicago) when the map is elsewhere.
+  // Search is limited to this box (W,S,E,N; the area of the Chicago road graph) and results
+  // are ranked by distance from you, or from this point when your position is unknown.
+  searchBbox: [-87.96, 41.62, -87.50, 42.08],
   biasCenter: [-87.6298, 41.8781],
   // auto | pmtiles | online
   mapSource: "auto",

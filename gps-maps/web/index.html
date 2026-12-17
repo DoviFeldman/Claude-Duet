@@ -4,10 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#ffffff">
+  <meta name="description" content="Google-free maps, search and quiet-street navigation for Chicago">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="GPS Maps">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="format-detection" content="telephone=no">
   <title>GPS Maps</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="icon" href="icons/icon-192.png" type="image/png" sizes="192x192">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" sizes="180x180">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -47,8 +54,30 @@
   </div>
   <ul id="dirResults" class="card results dirresults hidden"></ul>
 
+  <!-- Navigation: next manoeuvre on top, time/distance left at the bottom -->
+  <div id="navBanner" class="navbanner hidden" role="status" aria-live="polite">
+    <div class="nb-icon" id="nbIcon">↑</div>
+    <div class="nb-main"><div class="nb-dist" id="nbDist"></div><div class="nb-text" id="nbText"></div></div>
+  </div>
+  <ul id="navSteps" class="card steps navsteps hidden"></ul>
+  <div id="navBar" class="navbar hidden">
+    <button id="navEnd" class="icon-btn nav-end" title="End navigation" aria-label="End navigation">
+      <svg viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+    </button>
+    <div class="nv-main"><div class="nv-time" id="nvTime"></div><div class="nv-sub" id="nvSub"></div></div>
+    <button id="navStepsBtn" class="icon-btn" title="Steps" aria-label="Steps">
+      <svg viewBox="0 0 24 24"><path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg>
+    </button>
+  </div>
+  <button id="recenterBtn" class="pill hidden">
+    <svg viewBox="0 0 24 24"><path d="M12 2 4.5 20.29l.71.71L12 18l6.79 3 .71-.71z"/></svg>Re-center
+  </button>
+
   <!-- FABs bottom-right -->
   <div id="fabs">
+    <button id="headingBtn" class="fab small nav-only" title="Direction of travel up / north up" aria-label="Toggle heading up">
+      <svg viewBox="0 0 24 24"><path d="M12 2 7 12h10z" fill="#ea4335"/><path d="M12 22l5-10H7z"/></svg>
+    </button>
     <button id="layersBtn" class="fab small" title="Offline &amp; layers" aria-label="Offline and layers">
       <svg viewBox="0 0 24 24"><path d="M11.99 18.54 4.62 12.81 3 14.07l9 7 9-7-1.63-1.27zM12 16l7.36-5.73L21 9l-9-7-9 7 1.63 1.27z"/></svg>
     </button>
@@ -72,7 +101,9 @@
     <div class="drawer-title">GPS Maps</div>
     <button class="drawer-item" id="miOffline">Download area for offline</button>
     <button class="drawer-item" id="miSettings">Settings</button>
+    <button class="drawer-item" id="miInstall">Install app / Add to Home Screen</button>
     <button class="drawer-item" id="miAbout">About &amp; attribution</button>
+    <button class="drawer-item" id="miPrivacy">Privacy</button>
     <div id="drawerStatus" class="drawer-status"></div>
   </nav>
 
@@ -94,6 +125,7 @@
         </select>
       </label>
       <label>Server PMTiles URL<input id="setPmtiles" placeholder="tiles/region.pmtiles"></label>
+      <label class="check"><input id="setOnline" type="checkbox"> Online search fallback (Photon) for words not in the Chicago data</label>
       <label>Units
         <select id="setUnits"><option value="auto">Auto</option><option value="metric">km</option><option value="imperial">miles</option></select>
       </label>
@@ -102,6 +134,53 @@
         <button id="setSave" class="btn primary">Save</button>
       </div>
     </div>
+  </div>
+
+  <!-- Install instructions (iPhone/iPad Safari has no install prompt API) -->
+  <div id="installDlg" class="dialog hidden">
+    <div class="card dialog-card install-card">
+      <h3>Install GPS Maps</h3>
+      <div id="installIOS">
+        <p>Add GPS Maps to your Home Screen to open it like an app, full screen:</p>
+        <ol>
+          <li>Tap the <b>Share</b> button
+            <svg class="share-ic" viewBox="0 0 24 24" aria-label="Share icon"><path d="M12 3 8 7l1.4 1.4L11 6.8V15h2V6.8l1.6 1.6L16 7z"/><path d="M6 10h3v2H7v8h10v-8h-2v-2h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V11a1 1 0 0 1 1-1z"/></svg>
+            in Safari's toolbar.</li>
+          <li>Scroll down and tap <b>Add to Home Screen</b>.</li>
+          <li>Tap <b>Add</b>.</li>
+        </ol>
+      </div>
+      <div id="installOther">
+        <p>Open your browser's menu (⋮) and choose <b>Install app</b> or <b>Add to Home screen</b>.</p>
+      </div>
+      <div class="dialog-actions"><button id="installClose" class="btn primary">OK</button></div>
+    </div>
+  </div>
+
+  <!-- Privacy: exactly what is sent where -->
+  <div id="privacyDlg" class="dialog hidden">
+    <div class="card dialog-card privacy-card">
+      <h3>Privacy</h3>
+      <p><b>No accounts, no analytics, no tracking, no Google.</b></p>
+      <p><b>Search</b> runs on your device: addresses, streets, ZIP codes and places are looked up in the
+        Chicago data from OpenStreetMap that this app downloads once (<code>data/chicago-search.gms</code>).</p>
+      <p>Only when a <b>word</b> you typed is not in that data, and the switch below is on, the typed words are
+        sent to Photon (photon.komoot.io), or to Nominatim (nominatim.openstreetmap.org) if Photon fails and you
+        press Enter. <b>No location is sent</b>, only the words and the fixed Chicago map box that is the same for
+        everyone; the results are sorted by distance on your device. Addresses, house numbers and ZIP codes are
+        <b>never</b> sent online.</p>
+      <label class="check"><input id="privOnline" type="checkbox"> Online search fallback</label>
+      <p><b>Routing and navigation</b> are computed on your device; nothing is sent.</p>
+      <p><b>Map tiles</b> come from OpenFreeMap (tiles.openfreemap.org); like any website it sees your IP address
+        and which map squares are loaded.</p>
+      <p><b>Your location</b> never leaves the device. The last position is kept in this browser only, to show it
+        at once next time.</p>
+      <div class="dialog-actions"><button id="privClose" class="btn primary">Done</button></div>
+    </div>
+  </div>
+
+  <div id="updateBar" class="card updatebar hidden">
+    <span>A new version is available</span><button id="updateBtn" class="btn primary">Reload</button>
   </div>
 
   <div id="toast" class="toast hidden"></div>

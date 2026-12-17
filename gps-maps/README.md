@@ -6,7 +6,7 @@ GitHub Pages, and routing runs in the browser on a road graph built by GitHub Ac
 
 | Part | What it is |
 |---|---|
-| `web/` | PWA built on MapLibre GL JS with OpenStreetMap vector tiles (OpenFreeMap online, or your own PMTiles extract). It has a search box (Photon, Nominatim fallback, biased to Chicago), a blue location dot with accuracy circle, A→B routing with a turn list ("Quiet & straight", "Fastest", "Bike") and "download area for offline". |
+| `web/` | PWA built on MapLibre GL JS with OpenStreetMap vector tiles (OpenFreeMap online, or your own PMTiles extract). It has an on-device search box (a Chicago index of addresses, streets, intersections and places built from OSM; Photon only as an optional fallback for words, never for addresses, with no location sent), a blue location dot with accuracy circle, A→B routing with a turn list ("Quiet & straight", "Fastest", "Bike") and "download area for offline". |
 | `graph/` | `build_graph.py` turns an OSM extract into a compact road graph (`web/data/chicago-graph.gmg`, built in CI). `web/router-worker.js` loads it and runs A* in a Web Worker. |
 | `router/` | Docker Compose stack: **GraphHopper** with a *quiet roads + few turns* car profile, and **nginx**, which serves the web app, the `/api` router and the `/tiles` map file. Setup is one command. |
 | `android/` | Native Kotlin app (minSdk 26, targetSdk 34). It uses **GPS_PROVIDER only**: no Play Services, no FusedLocation, no AndroidX, no dependencies. It shows the bundled web app in a WebView and feeds it native GPS fixes. It also has offline PMTiles maps, a Settings screen and a home-screen widget (lat/lon, accuracy, satellites). |
@@ -19,8 +19,29 @@ The self-hosted GraphHopper server below is optional now; use it for other regio
 ## 0. Online version (GitHub Pages, no server)
 
 Open the Pages URL of this repo (`https://<owner>.github.io/<repo>/`), allow location, search
-for a place, tap **Directions**. Test links: `…/#route=41.9088,-87.6776;41.7943,-87.5966;quiet`
+for a place, tap **Directions**, then **Start**. Test links: `…/#route=41.9088,-87.6776;41.7943,-87.5966;quiet`
 opens a route between two `lat,lon` points (mode: `quiet`, `fastest` or `bike`).
+
+* **Search** runs on the phone: `graph/build_search.py` turns the Chicago OSM extract into
+  `data/chicago-search.gms` (gzipped addresses, streets, intersections and named places), which is
+  downloaded the first time you tap the search box and cached. Results are nearest first with the
+  distance from you, so "Walgreens" or "Starbucks" shows the closest branches; typos, St/Ave/N/S
+  abbreviations and "Clark and Division" intersections work. Only if a *word* query finds nothing
+  locally (or you tap "Search online") is Photon asked, with just the words and the fixed Chicago
+  box (no location); addresses and numbers are never sent. Menu › Privacy turns that fallback off.
+  `tests/search-benchmark.js` compares local search with Photon on ~65 queries (results in
+  `tests/search-benchmark.md`).
+* **Navigation** (after Start): the map follows you with the direction of travel up (compass
+  button: north up), the banner shows the next turn and the distance to it, the bottom bar the
+  time, distance and arrival time left. The part already travelled turns grey. More than ~35 m
+  off the route for a few seconds gives a new route; arrival ends navigation. Pan the map to look
+  around, **Re-center** to follow again. The screen is kept on while navigating, because
+  browsers stop location updates when the screen is off.
+* **Location** is stopped while the page is hidden (battery). When you come back, the last known
+  position shows at once (grey) and a fresh fix replaces it, usually within a second or two.
+* **Install**: menu → *Install app / Add to Home Screen* (Android/Chrome shows the install
+  prompt; on iPhone it explains Share → Add to Home Screen). Installed, the app shell and road
+  graph start from the service worker cache and work offline; map tiles you viewed are cached.
 
 How routing works without a server:
 
@@ -51,8 +72,11 @@ python3 graph/build_graph.py Chicago.osm.pbf web/data/chicago-graph.gmg
 node graph/test/test_router.js web/data/chicago-graph.gmg   # sanity check
 ```
 
-Browser test: `cd tests && npm i playwright && BASE_URL=http://localhost:8000/ node e2e.js`
-(`STUB=1` answers tile and search requests locally for offline sandboxes).
+Browser test: `cd tests && npm i playwright && BASE_URL=http://localhost:8000/ DEVICE=android node e2e.js`
+(`DEVICE=desktop|android|iphone`; iphone needs `npx playwright install webkit`; add `?legacy=1`
+to the URL for the old-WebView engine; `STUB=1` answers tile and search requests locally for
+offline sandboxes). It simulates GPS for walking and driving navigation, page hide/show,
+install, manifest, service worker and offline start.
 
 ![web app](docs/web-route.png)
 
@@ -133,8 +157,9 @@ The `quiet` profile is in [`router/graphhopper/custom_models/quiet.json`](router
 
 Edit the file, then run `./setup.sh --rebuild`.
 
-Search uses the public Photon instance (`photon.komoot.io`, OSM data, no Google) by default.
-You can point it at your own Photon or Nominatim in Settings.
+Search runs on the device from the local index. The optional online fallback uses the public
+Photon instance (`photon.komoot.io`, OSM data, no Google); you can point it at your own Photon or
+Nominatim in Settings, or switch it off.
 
 ---
 
@@ -213,8 +238,9 @@ Ways to speed it up without Google:
     5. Uploads screenshots, UI dump and logcat as the `smoke-test-results` artifact.
   * When the smoke test passes, the APK is attached to the `gps-maps-v0.1` GitHub Release.
 * [`gps-maps-pages.yml`](../.github/workflows/gps-maps-pages.yml) deploys `web/` + graph to GitHub
-  Pages and runs `tests/e2e.js` (headless Chromium, mobile viewport) against a local copy and
-  against the live URL.
+  Pages (from `main`) and runs `tests/e2e.js` on desktop Chromium, an emulated Galaxy S phone
+  (Chromium), an emulated iPhone (WebKit) and the legacy engine, against a local copy and against
+  the live URL. Screenshots are printed into the job log (`tests/log-images.sh`).
 * Local build: install the Android SDK (or Android Studio) and run `cd android && ./gradlew assembleDebug`.
   The web app in `web/` is packed into the APK assets automatically.
 * Web app without the server: see section 0.
