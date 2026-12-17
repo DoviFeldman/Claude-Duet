@@ -10,6 +10,14 @@
   function webgl2() {
     try { return !!document.createElement("canvas").getContext("webgl2"); } catch (e) { return false; }
   }
+  // Chrome may fire beforeinstallprompt before app.js has loaded: keep it for the
+  // "Install app" menu item.
+  window.addEventListener("beforeinstallprompt", function (e) {
+    e.preventDefault();
+    window.__gpsmapsInstallPrompt = e;
+    console.log("GPSMAPS install prompt available");
+    try { window.dispatchEvent(new Event("gpsmaps-installprompt")); } catch (err) { /* very old WebView */ }
+  });
   var legacy = /[?&#]legacy=1/.test(location.search + location.hash) || !modernJs() || !webgl2();
   window.GPSMAPS_LEGACY = legacy;
   (function diag() {

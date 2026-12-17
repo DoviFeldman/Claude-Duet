@@ -14,7 +14,9 @@ window.GPSMAPS_CONFIG = {
   searchUrl: "https://photon.komoot.io/api",
   searchType: "photon",
   fallbackSearchUrl: "https://nominatim.openstreetmap.org/search",
-  // Search results are biased towards this point (Chicago) when the map is elsewhere.
+  // Search is limited to this box (W,S,E,N; the area of the Chicago road graph) and results
+  // are ranked by distance from you, or from this point when your position is unknown.
+  searchBbox: [-87.96, 41.62, -87.50, 42.08],
   biasCenter: [-87.6298, 41.8781],
   // auto | pmtiles | online
   mapSource: "auto",

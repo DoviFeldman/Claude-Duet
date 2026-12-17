@@ -1,20 +1,41 @@
-/* Service worker: offline app shell, cached map tiles/styles/fonts,
- * and byte-range serving of a fully downloaded PMTiles region file. */
-const VERSION = "v2";
+/* Service worker: offline app shell (precached, versioned), cached map tiles/styles/fonts,
+ * the road graph, and byte-range serving of a fully downloaded PMTiles region file.
+ * VERSION is replaced by the commit id when the Pages workflow builds the site, so every
+ * deploy installs a new worker; the page then offers "A new version is available".
+ */
+const VERSION = "dev-3";
 const SHELL = "gpsmaps-shell-" + VERSION;
 const TILES = "gpsmaps-tiles";     // OpenFreeMap tiles/styles/glyphs (cache-first)
 const PMTILES = "gpsmaps-pmtiles"; // whole region .pmtiles files (written by app.js)
 const DATA = "gpsmaps-data";       // road graph for the built-in router
+const GRAPH = "data/chicago-graph.gmg";
 
 const SHELL_FILES = [
   "./", "index.html", "style.css", "app.js", "config.js", "boot.js", "router-worker.js", "manifest.webmanifest",
   "vendor/maplibre-gl.js", "vendor/maplibre-gl.css", "vendor/pmtiles.js", "vendor/basemaps.js", "vendor/fflate.min.js",
-  "icons/icon.svg", "icons/icon-192.png", "icons/icon-512.png",
+  "vendor/legacy/maplibre-gl.js", "vendor/legacy/maplibre-gl.css",
+  "icons/icon.svg", "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-192.png", "icons/maskable-512.png",
+  "icons/apple-touch-icon.png",
   "assets/sprites/light.json", "assets/sprites/light.png", "assets/sprites/light@2x.json", "assets/sprites/light@2x.png"
 ];
+const SHELL_PATHS = new Set(SHELL_FILES.map((f) => new URL(f, self.location).pathname));
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(SHELL_FILES)).then(() => self.skipWaiting()));
+  e.waitUntil((async () => {
+    const cache = await caches.open(SHELL);
+    await cache.addAll(SHELL_FILES.map((f) => new Request(f, { cache: "reload" })));
+    // the road graph too, so routing works offline from the first visit (not fatal)
+    try {
+      const data = await caches.open(DATA);
+      if (!(await data.match(GRAPH, { ignoreSearch: true }))) await data.add(GRAPH);
+    } catch (err) { /* graph missing on this deployment */ }
+    // first install: take over at once; updates wait until the page asks (SKIP_WAITING)
+    if (!self.registration.active) await self.skipWaiting();
+  })());
+});
+
+self.addEventListener("message", (e) => {
+  if (e.data && e.data.type === "SKIP_WAITING") self.skipWaiting();
 });
 
 self.addEventListener("activate", (e) => {
@@ -93,8 +114,20 @@ self.addEventListener("fetch", (e) => {
     return;
   }
 
-  // Same-origin app shell & assets: network first (fresh deploys show up at once),
-  // cached copy when offline. Never cache the API.
+  // App shell: served from the precache of this version (instant start, works offline).
+  // New deploys arrive as a new service worker version (see the update flow in app.js).
+  if (url.origin === self.location.origin && (req.mode === "navigate" || SHELL_PATHS.has(url.pathname))) {
+    e.respondWith((async () => {
+      const cache = await caches.open(SHELL);
+      const hit = await cache.match(req.mode === "navigate" ? "./" : req, { ignoreSearch: true });
+      if (hit) return hit;
+      try { return await fetch(req); } catch (err) { return new Response("Offline", { status: 503 }); }
+    })());
+    return;
+  }
+
+  // Other same-origin files (fonts, extra assets): network first, cached copy when offline.
+  // Never cache the API.
   if (url.origin === self.location.origin && !url.pathname.startsWith("/api/")) {
     e.respondWith((async () => {
       const cache = await caches.open(SHELL);

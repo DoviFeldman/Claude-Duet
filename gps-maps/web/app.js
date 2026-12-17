@@ -186,13 +186,15 @@
 
   // ---------- map ----------
   let map;
-  let myLoc = null;       // {lat, lon, acc, ...}
+  let myLoc = null;       // {lat, lon, acc, heading, speed, ts, source, ...}
   let follow = false;
   let firstFix = true;
   let placeMarker = null;
   let selected = null;    // {name, sub, lon, lat}
   let routeFrom = null;   // null = my location
   let routeTo = null;
+  let currentPath = null; // last computed route (router response)
+  let headingUp = localStorage.getItem("gpsmaps.headingUp") !== "0";
 
   async function init() {
     const style = await chooseStyle();
@@ -216,7 +218,7 @@
 
     map.on("load", () => {
       addOverlayLayers();
-      if (myLoc) updateLocationLayer();
+      if (myLoc) updateAccuracy();
       console.log("GPSMAPS map loaded (" + mapMode + ", MapLibre " + (maplibregl.getVersion ? maplibregl.getVersion() : maplibregl.version) + ")");
       document.body.classList.add("map-ready");
       applyHashRoute();
@@ -226,14 +228,24 @@
       // Missing glyph ranges / offline tiles produce errors; don't spam the user.
       if (mapErrors++ < 5) console.warn("GPSMAPS map error: " + (e && e.error && e.error.message));
     });
-    let lastRenderLog = 0;
+    let lastRenderLog = 0, renderLogs = 0;
     map.on("idle", () => {
-      if (Date.now() - lastRenderLog < 4000) return;
+      // diagnostics for CI (reads the canvas back): only a few times per page load
+      if (Date.now() - lastRenderLog < 4000 || renderLogs >= 8) return;
+      renderLogs++;
       lastRenderLog = Date.now();
       setTimeout(logRenderState, 500);
     });
     map.on("dragstart", () => setFollow(false));
+    // in navigation a user zoom/rotate also stops following (the Re-center button brings it back)
+    const userMove = (e) => { if (nav.active && e && e.originalEvent) setFollow(false); };
+    map.on("zoomstart", userMove);
+    map.on("rotatestart", userMove);
+    map.on("rotate", setPuckHeading);
+    let lastViewSave = 0;
     map.on("moveend", () => {
+      if (Date.now() - lastViewSave < 5000) return;
+      lastViewSave = Date.now();
       localStorage.setItem("gpsmaps.view", JSON.stringify({ center: map.getCenter().toArray(), zoom: map.getZoom() }));
     });
     map.on("contextmenu", (e) => dropPin(e.lngLat));
@@ -310,13 +322,18 @@
   function emptyFC() { return { type: "FeatureCollection", features: [] }; }
 
   function addOverlayLayers() {
+    // the part of the route already travelled in navigation (grey, below the blue line)
+    map.addSource("route-done", { type: "geojson", data: emptyFC() });
+    map.addLayer({ id: "route-done", type: "line", source: "route-done",
+      layout: { "line-join": "round", "line-cap": "round" },
+      paint: { "line-color": "#9aa0a6", "line-width": ["interpolate", ["linear"], ["zoom"], 5, 4, 16, 9, 19, 15] } });
     map.addSource("route", { type: "geojson", data: emptyFC() });
     map.addLayer({ id: "route-casing", type: "line", source: "route",
       layout: { "line-join": "round", "line-cap": "round" },
-      paint: { "line-color": "#1557b0", "line-width": ["interpolate", ["linear"], ["zoom"], 5, 5, 16, 12] } });
+      paint: { "line-color": "#1557b0", "line-width": ["interpolate", ["linear"], ["zoom"], 5, 5, 16, 12, 19, 20] } });
     map.addLayer({ id: "route-line", type: "line", source: "route",
       layout: { "line-join": "round", "line-cap": "round" },
-      paint: { "line-color": "#4285f4", "line-width": ["interpolate", ["linear"], ["zoom"], 5, 3, 16, 8] } });
+      paint: { "line-color": "#4285f4", "line-width": ["interpolate", ["linear"], ["zoom"], 5, 3, 16, 8, 19, 14] } });
 
     map.addSource("route-ends", { type: "geojson", data: emptyFC() });
     map.addLayer({ id: "route-start", type: "circle", source: "route-ends",
@@ -325,13 +342,24 @@
     map.addSource("me-acc", { type: "geojson", data: emptyFC() });
     map.addLayer({ id: "me-acc", type: "fill", source: "me-acc",
       paint: { "fill-color": "#4285f4", "fill-opacity": 0.15, "fill-outline-color": "#4285f4" } });
-    map.addSource("me", { type: "geojson", data: emptyFC() });
-    map.addLayer({ id: "me-halo", type: "circle", source: "me",
-      paint: { "circle-radius": 11, "circle-color": "#ffffff", "circle-blur": 0.1,
-        "circle-stroke-color": "rgba(0,0,0,0.15)", "circle-stroke-width": 1 } });
-    map.addLayer({ id: "me-dot", type: "circle", source: "me",
-      paint: { "circle-radius": 8, "circle-color": "#1a73e8" } });
+    // the location dot itself is a DOM marker (see ensurePuck): it moves smoothly between
+    // fixes without re-uploading GeoJSON every frame
   }
+
+  // ---------- geometry ----------
+  const D2R = Math.PI / 180;
+  function distM(aLon, aLat, bLon, bLat) {
+    const dLat = (bLat - aLat) * D2R, dLon = (bLon - aLon) * D2R;
+    const s = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(aLat * D2R) * Math.cos(bLat * D2R) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return 2 * 6371008.8 * Math.asin(Math.min(1, Math.sqrt(s)));
+  }
+  function bearingTo(aLon, aLat, bLon, bLat) {
+    const y = Math.sin((bLon - aLon) * D2R) * Math.cos(bLat * D2R);
+    const x = Math.cos(aLat * D2R) * Math.sin(bLat * D2R) - Math.sin(aLat * D2R) * Math.cos(bLat * D2R) * Math.cos((bLon - aLon) * D2R);
+    return (Math.atan2(y, x) / D2R + 360) % 360;
+  }
+  function angleDiff(a, b) { return ((b - a) % 360 + 540) % 360 - 180; }
 
   // ---------- location (browser geolocation OR native GPS bridge) ----------
   function circlePolygon(lon, lat, radiusM, n) {
@@ -346,34 +374,168 @@
     return { type: "Feature", geometry: { type: "Polygon", coordinates: [coords] }, properties: {} };
   }
 
-  function updateLocationLayer() {
-    if (!map || !myLoc || !map.getSource("me")) return;
-    map.getSource("me").setData({ type: "Feature", geometry: { type: "Point", coordinates: [myLoc.lon, myLoc.lat] }, properties: {} });
-    map.getSource("me-acc").setData(myLoc.acc ? circlePolygon(myLoc.lon, myLoc.lat, myLoc.acc) : emptyFC());
+  const LASTLOC_KEY = "gpsmaps.lastloc";
+  let puck = null;          // maplibregl.Marker for the blue dot
+  let shown = null;         // position currently drawn {lon, lat}
+  let anim = null;          // requestAnimationFrame id of the running fix-to-fix animation
+  let staleTimer = null;
+  let lastSaved = 0;
+  let lastFixWall = 0;      // Date.now() of the previous fix (animation length)
+  let resumeAt = 0;         // performance.now() of the last resume until a fresh fix arrives
+  let resumeWall = 0;
+  let cameraBusyUntil = 0;  // a camera animation (e.g. leaving navigation) is running
+
+  function ensurePuck(lon, lat) {
+    if (puck || !map) return;
+    const el = document.createElement("div");
+    el.className = "puck";
+    el.innerHTML = '<div class="puck-cone"></div><div class="puck-dot"></div>';
+    puck = new maplibregl.Marker({ element: el }).setLngLat([lon, lat]).addTo(map);
+  }
+  function setPuckHeading() {
+    if (!puck) return;
+    const el = puck.getElement();
+    const b = map.getBearing();
+    $("headingBtn").firstElementChild.style.transform = b ? "rotate(" + Math.round(-b) + "deg)" : "";
+    // in navigation on the route the cone points along the road, else the GPS/movement heading
+    const h = nav.active && !nav.offRoute ? nav.bearing : (myLoc ? myLoc.heading : null);
+    el.classList.toggle("has-heading", h != null);
+    if (h != null) el.firstChild.style.transform = "rotate(" + Math.round(h - map.getBearing()) + "deg)";
+  }
+  function markStale() {
+    const stale = !myLoc || myLoc.source === "cache" || Date.now() - myLoc.recv > 30000;
+    if (puck) puck.getElement().classList.toggle("stale", stale);
+  }
+  function drawAt(lon, lat) {
+    shown = { lon, lat };
+    ensurePuck(lon, lat);
+    if (puck) puck.setLngLat([lon, lat]);
+  }
+  function updateAccuracy() {
+    if (!map || !myLoc || !map.getSource("me-acc")) return;
+    const show = myLoc.acc > 5 && !nav.active;
+    map.getSource("me-acc").setData(show ? circlePolygon(myLoc.lon, myLoc.lat, myLoc.acc) : emptyFC());
+  }
+  function cancelAnim() { if (anim) cancelAnimationFrame(anim); anim = null; }
+
+  // Moves the dot (and, when following, the camera) to a new position. At most one short
+  // animation per fix and no continuous loop: the map only redraws while something moves.
+  function moveTo(lon, lat, o) {
+    cancelAnim();
+    o = o || {};
+    if (!map) return;
+    const far = !shown || distM(shown.lon, shown.lat, lon, lat) > 500;
+    if (far || o.jump || document.hidden || !(o.duration > 16)) {
+      drawAt(lon, lat);
+      if (follow && Date.now() > cameraBusyUntil) {
+        const c = { center: [lon, lat] };
+        if (o.bearing != null) c.bearing = o.bearing;
+        if (o.zoom != null) c.zoom = o.zoom;
+        map.jumpTo(c);
+      }
+      setPuckHeading();
+      return;
+    }
+    const from = shown, t0 = performance.now(), dur = o.duration;
+    const c0 = map.getCenter(), b0 = map.getBearing(), z0 = map.getZoom();
+    const db = o.bearing != null ? angleDiff(b0, o.bearing) : 0;
+    const dz = o.zoom != null ? o.zoom - z0 : 0;
+    function frame(now) {
+      const k = Math.min(1, (now - t0) / dur);
+      drawAt(from.lon + (lon - from.lon) * k, from.lat + (lat - from.lat) * k);
+      if (follow && Date.now() > cameraBusyUntil) {
+        const c = { center: [c0.lng + (lon - c0.lng) * k, c0.lat + (lat - c0.lat) * k] };
+        if (db) c.bearing = b0 + db * k;
+        if (dz) c.zoom = z0 + dz * k;
+        map.jumpTo(c);
+      }
+      setPuckHeading();
+      anim = k < 1 ? requestAnimationFrame(frame) : null;
+    }
+    anim = requestAnimationFrame(frame);
+  }
+
+  function saveLastLoc() {
+    if (!myLoc || myLoc.source === "cache") return;
+    lastSaved = Date.now();
+    try {
+      localStorage.setItem(LASTLOC_KEY, JSON.stringify({ lat: myLoc.lat, lon: myLoc.lon, acc: myLoc.acc, ts: myLoc.ts || Date.now() }));
+    } catch (e) { /* storage full / private mode */ }
+  }
+  function cachedLoc() {
+    try {
+      const c = JSON.parse(localStorage.getItem(LASTLOC_KEY) || "null");
+      if (c && isFinite(c.lat) && isFinite(c.lon) && Date.now() - c.ts < 7 * 86400000) return c;
+    } catch (e) { /* ignore */ }
+    return null;
   }
 
   let loggedLoc = null;
   function onLocation(loc) {
+    loc.recv = Date.now();
+    if (!loc.ts) loc.ts = loc.recv;
+    // iOS reports -1 / NaN for unknown speed and heading; Android 0 when not moving
+    if (loc.speed == null || !isFinite(loc.speed) || loc.speed < 0) loc.speed = null;
+    let h = loc.bearing;
+    if (h == null || !isFinite(h) || h < 0 || (loc.speed != null && loc.speed < 0.5)) h = null;
+    loc.heading = h;
+    const prev = myLoc;
+    const fresh = loc.source !== "cache";
+    if (prev && fresh && prev.source !== "cache") {
+      const d = distM(prev.lon, prev.lat, loc.lon, loc.lat), dt = (loc.ts - prev.ts) / 1000;
+      // a coarse (network) fix right after a precise one, inside its circle: keep the precise one
+      if (!nav.active && loc.acc > 40 && loc.acc > 2 * (prev.acc || 0) && dt < 60 && d < loc.acc) return;
+      if (dt >= 1 && dt < 30 && d / dt < 70) loc.speedEst = d / dt;
+      if (loc.heading == null) {
+        if (d > Math.max(3, (loc.acc || 0) / 3) && dt < 30) loc.heading = bearingTo(prev.lon, prev.lat, loc.lon, loc.lat);
+        else if (d <= 3) loc.heading = prev.heading;
+      }
+    }
     myLoc = loc;
-    if (!loggedLoc || Math.abs(loggedLoc.lat - loc.lat) + Math.abs(loggedLoc.lon - loc.lon) > 0.001) {
+    const wall = Date.now();
+    const sinceLast = lastFixWall ? wall - lastFixWall : 0;
+    if (fresh) lastFixWall = wall;
+    let resumed = false;
+    if (fresh && resumeAt && loc.ts >= resumeWall - 5000) {
+      console.log("GPSMAPS resume fix after " + Math.round(performance.now() - resumeAt) + " ms (" + loc.source + ")");
+      resumeAt = 0;
+      resumed = true;
+    }
+    if (fresh && wall - lastSaved > 5000) saveLastLoc();
+    if (!fresh) {
+      console.log("GPSMAPS cached location " + loc.lat.toFixed(5) + "," + loc.lon.toFixed(5) + " (last known)");
+    } else if (!loggedLoc || Math.abs(loggedLoc.lat - loc.lat) + Math.abs(loggedLoc.lon - loc.lon) > 0.001) {
       loggedLoc = loc;
       console.log("GPSMAPS location " + loc.lat.toFixed(5) + "," + loc.lon.toFixed(5) + " ±" + Math.round(loc.acc || 0) + "m (" + loc.source + ")");
     }
-    updateLocationLayer();
+    clearTimeout(staleTimer);
+    if (fresh) staleTimer = setTimeout(markStale, 31000);
     if (!map) return;
-    if (firstFix) {
+    ensurePuck(loc.lon, loc.lat);
+    markStale();
+    if (nav.active) {
+      navOnFix(loc, resumed, sinceLast);
+    } else if (firstFix) {
       firstFix = false;
       setFollow(true);
+      drawAt(loc.lon, loc.lat);
       map.jumpTo({ center: [loc.lon, loc.lat], zoom: Math.max(map.getZoom(), 15) });
-    } else if (follow) {
-      map.easeTo({ center: [loc.lon, loc.lat], duration: 500 });
+      setPuckHeading();
+      updateAccuracy();
+    } else {
+      if (!shown || distM(shown.lon, shown.lat, loc.lon, loc.lat) > 0.5 || resumed) {
+        moveTo(loc.lon, loc.lat, { duration: resumed ? 0 : Math.min(500, sinceLast * 0.8) });
+      } else setPuckHeading();
+      updateAccuracy();
     }
-    updateDrawerStatus();
+    if ($("drawer").classList.contains("open")) updateDrawerStatus();
   }
 
   function setFollow(on) {
     follow = on;
     $("locateBtn").classList.toggle("active", on);
+    $("recenterBtn").classList.toggle("hidden", on || !nav.active);
+    if (geoStarted) refreshWatch(on ? "follow on" : "follow off");
   }
 
   // Called by the native Android app (MainActivity.kt) for every GPS fix.
@@ -381,72 +543,202 @@
     setLocation: function (lat, lon, acc, bearing, speed, sats) {
       onLocation({ lat, lon, acc, bearing, speed, sats, ts: Date.now(), source: "native-gps" });
     },
-    getState: function () { return { myLoc, mapMode, cfg: CFG }; },
+    getState: function () {
+      return {
+        myLoc, shown, follow, mapMode, cfg: CFG, headingUp,
+        watch: { id: watchId, high: watchHigh },
+        nav: { active: nav.active, step: nav.step, stepCount: nav.steps.length, along: nav.along, total: nav.total,
+          remaining: nav.remaining, remainingTime: nav.remainingTime, offRoute: nav.offRoute, rerouting: nav.rerouting,
+          reroutes: nav.reroutes, arrived: nav.arrived, followZoom: nav.followZoom }
+      };
+    },
+    routeCoords: function () { return nav.active ? nav.coords : (currentPath ? currentPath.points.coordinates : null); },
     reload: function () { location.reload(); }
   };
 
-  function startBrowserGeolocation() {
-    if (Native) return; // the native app pushes GPS fixes itself
-    if (!("geolocation" in navigator)) return;
-    navigator.geolocation.watchPosition(
-      (p) => onLocation({ lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy,
-        bearing: p.coords.heading, speed: p.coords.speed, ts: p.timestamp, source: "browser" }),
-      (err) => { if (err.code === 1) toast("Location permission denied"); else console.warn("geolocation", err.message); },
-      { enableHighAccuracy: true, maximumAge: 5000, timeout: 120000 }
-    );
+  // ----- browser geolocation: adaptive accuracy, stopped while hidden, fast resume -----
+  let geoStarted = false;
+  let watchId = null, watchHigh = null, boostUntil = 0, boostTimer = null, deniedShown = false;
+  const hasGeo = () => !Native && "geolocation" in navigator;
+
+  function onBrowserPos(p, source) {
+    const c = p.coords;
+    onLocation({ lat: c.latitude, lon: c.longitude, acc: c.accuracy, bearing: c.heading, speed: c.speed,
+      ts: p.timestamp || Date.now(), source: source || "browser" });
+  }
+  function onGeoError(err) {
+    if (err.code === 1) {
+      if (!deniedShown) toast("Location permission denied. Allow location for this site to see where you are.", 6000);
+      deniedShown = true;
+      stopWatch("permission denied");
+    } else console.warn("GPSMAPS geolocation: " + err.message + " (code " + err.code + ")");
+  }
+  // High accuracy (GPS) while navigating, following or right after start/resume; otherwise
+  // network location, which costs much less battery.
+  function wantHigh() { return nav.active || follow || Date.now() < boostUntil; }
+  function refreshWatch(reason, force) {
+    if (!hasGeo() || deniedShown) return;
+    if (document.hidden && !nav.active) return;
+    const high = wantHigh();
+    if (watchId != null && high === watchHigh && !force) return;
+    if (watchId != null) navigator.geolocation.clearWatch(watchId);
+    watchHigh = high;
+    watchId = navigator.geolocation.watchPosition((p) => onBrowserPos(p), onGeoError,
+      { enableHighAccuracy: high, maximumAge: high ? 1000 : 15000, timeout: 30000 });
+    console.log("GPSMAPS geo watch on (" + (high ? "high" : "low") + " accuracy, " + reason + ")");
+  }
+  function stopWatch(reason) {
+    if (watchId == null) return;
+    navigator.geolocation.clearWatch(watchId);
+    watchId = null;
+    console.log("GPSMAPS geo watch off (" + reason + ")");
+  }
+  function boost(ms) {
+    boostUntil = Date.now() + ms;
+    clearTimeout(boostTimer);
+    boostTimer = setTimeout(() => refreshWatch("boost ended"), ms + 50);
+  }
+
+  function onHidden() {
+    cancelAnim();
+    saveLastLoc();
+    // Browsers pause geolocation for hidden pages anyway; stop it ourselves so nothing keeps
+    // the GPS awake. In navigation the watch is kept in case the browser does deliver fixes.
+    if (!nav.active) stopWatch("page hidden");
+  }
+  let lastResume = 0;
+  function onResume(why) {
+    if (document.hidden) return;
+    if (nav.active) requestWakeLock();
+    if (!hasGeo() || deniedShown) return;
+    const now = Date.now();
+    if (now - lastResume < 1500 && watchId != null) return; // visibilitychange + pageshow + focus
+    lastResume = now;
+    resumeAt = performance.now();
+    resumeWall = now;
+    // show the last known position at once (it is still on the map; mark it stale if old)
+    if (!myLoc) { const c = cachedLoc(); if (c) onLocation({ lat: c.lat, lon: c.lon, acc: c.acc, ts: c.ts, source: "cache" }); }
+    markStale();
+    console.log("GPSMAPS resume (" + why + "), requesting a fresh fix");
+    navigator.geolocation.getCurrentPosition((p) => onBrowserPos(p, "resume"), (e) => console.warn("GPSMAPS resume fix: " + e.message),
+      { enableHighAccuracy: true, maximumAge: 3000, timeout: 15000 });
+    boost(30000);
+    refreshWatch("resume " + why, true);
+  }
+
+  function startGeolocation() {
+    const c = cachedLoc();
+    if (c && !myLoc) onLocation({ lat: c.lat, lon: c.lon, acc: c.acc, ts: c.ts, source: "cache" });
+    geoStarted = true;
+    if (!hasGeo()) return; // the native app pushes GPS fixes itself
+    boost(30000);
+    refreshWatch("start");
+    document.addEventListener("visibilitychange", () => { if (document.hidden) onHidden(); else onResume("visible"); });
+    window.addEventListener("pagehide", onHidden);
+    window.addEventListener("pageshow", (e) => { if (e.persisted) onResume("pageshow"); });
+    window.addEventListener("focus", () => onResume("focus"));
   }
 
   // ---------- search ----------
-  // Bias point: the map centre when zoomed into the Chicago area, else Chicago itself.
-  function biasPoint() {
+  // Results are limited to the Chicago routing area and ranked by distance from you
+  // (or from the map centre / downtown when your position is unknown or elsewhere).
+  const AREA = (CFG.searchBbox && CFG.searchBbox.length === 4) ? CFG.searchBbox : [-87.96, 41.62, -87.50, 42.08];
+  function inArea(lon, lat, m) {
+    m = m || 0;
+    return lon >= AREA[0] - m && lon <= AREA[2] + m && lat >= AREA[1] - m && lat <= AREA[3] + m;
+  }
+  function searchOrigin() {
+    if (myLoc && inArea(myLoc.lon, myLoc.lat, 0.05)) return { lon: myLoc.lon, lat: myLoc.lat, user: true };
+    if (map) {
+      const c = map.getCenter();
+      if (inArea(c.lng, c.lat) && map.getZoom() > 9) return { lon: c.lng, lat: c.lat, user: false };
+    }
     const b = CFG.biasCenter || [-87.6298, 41.8781];
-    if (!map) return { lon: b[0], lat: b[1] };
-    const c = map.getCenter();
-    const near = Math.abs(c.lng - b[0]) < 1.5 && Math.abs(c.lat - b[1]) < 1.5 && map.getZoom() > 8;
-    return near ? { lon: c.lng, lat: c.lat } : { lon: b[0], lat: b[1] };
+    return { lon: b[0], lat: b[1], user: false };
   }
 
-  function searchUrl(q, type, baseUrl) {
-    const p = biasPoint();
+  function searchUrl(q, type, baseUrl, o) {
     const base = String(baseUrl).replace(/\/+$/, "");
     if (type === "nominatim") {
       const u = /\/search$/.test(base) ? base : base + "/search";
-      // viewbox biases (bounded=0) results to ~70 km around the bias point
-      const vb = [p.lon - 0.8, p.lat + 0.6, p.lon + 0.8, p.lat - 0.6].map((x) => x.toFixed(3)).join(",");
-      return u + "?format=jsonv2&addressdetails=1&limit=8&viewbox=" + vb + "&bounded=0&q=" + encodeURIComponent(q);
+      const vb = [AREA[0], AREA[3], AREA[2], AREA[1]].join(",");
+      return u + "?format=jsonv2&addressdetails=1&limit=20&viewbox=" + vb + "&bounded=1&q=" + encodeURIComponent(q);
     }
-    return base + "?limit=8&lang=en&lat=" + p.lat.toFixed(4) + "&lon=" + p.lon.toFixed(4) +
-      "&location_bias_scale=0.3&q=" + encodeURIComponent(q);
+    return base + "?limit=20&lang=en&lat=" + o.lat.toFixed(5) + "&lon=" + o.lon.toFixed(5) +
+      "&zoom=16&location_bias_scale=0.1&bbox=" + AREA.join(",") + "&q=" + encodeURIComponent(q);
   }
 
-  async function geocode(q) {
-    const tries = [[CFG.searchType || "photon", CFG.searchUrl]];
-    if (CFG.fallbackSearchUrl && CFG.fallbackSearchUrl !== CFG.searchUrl) tries.push(["nominatim", CFG.fallbackSearchUrl]);
-    let lastErr = null;
+  // Photon is built for search-as-you-type. Nominatim's usage policy forbids autocomplete,
+  // so it is only asked when the user presses Enter (as a fallback, or if chosen in Settings).
+  async function geocode(q, explicit, signal) {
+    const o = searchOrigin();
+    const primary = CFG.searchType || "photon";
+    const tries = [];
+    if (primary !== "nominatim" || explicit) tries.push([primary, CFG.searchUrl]);
+    if (explicit && primary !== "nominatim" && CFG.fallbackSearchUrl && CFG.fallbackSearchUrl !== CFG.searchUrl) tries.push(["nominatim", CFG.fallbackSearchUrl]);
+    if (!tries.length) return { items: [], note: "Press Enter to search", origin: o };
+    let lastErr = null, empty = null;
     for (let i = 0; i < tries.length; i++) {
       try {
-        const r = await withTimeout(fetch(searchUrl(q, tries[i][0], tries[i][1]), { headers: { Accept: "application/json" } }), 8000);
+        const init = { headers: { Accept: "application/json" } };
+        if (signal) init.signal = signal;
+        const r = await withTimeout(fetch(searchUrl(q, tries[i][0], tries[i][1], o), init), 8000);
         if (!r.ok) throw new Error("HTTP " + r.status);
-        return parseResults(await r.json(), tries[i][0]);
-      } catch (e) { lastErr = e; console.warn("search via " + tries[i][1] + " failed: " + e.message); }
+        const items = rankResults(parseResults(await r.json(), tries[i][0]), q, o);
+        const res = { items, origin: o, via: tries[i][0] };
+        if (items.length) return res;
+        empty = res;
+      } catch (e) {
+        if (e && e.name === "AbortError") throw e;
+        lastErr = e;
+        console.warn("search via " + tries[i][1] + " failed: " + e.message);
+      }
     }
+    if (empty) return empty;
     throw lastErr;
   }
 
+  const KIND = { pharmacy: "Pharmacy", supermarket: "Supermarket", cafe: "Café", restaurant: "Restaurant", fast_food: "Fast food",
+    bank: "Bank", atm: "ATM", fuel: "Gas station", park: "Park", station: "Station", hospital: "Hospital", school: "School",
+    convenience: "Convenience store", department_store: "Department store", hotel: "Hotel", library: "Library", bar: "Bar",
+    museum: "Museum", parking: "Parking", stop: "Stop", platform: "Platform", university: "University" };
   function parseResults(json, type) {
     if (type === "nominatim") {
       return (json || []).map((r) => {
         const parts = String(r.display_name || "").split(",");
-        return { name: r.name || parts[0], sub: parts.slice(1).join(",").trim(), lon: +r.lon, lat: +r.lat };
+        const name = r.name || parts[0];
+        return { name, sub: parts.slice(name === parts[0] ? 1 : 0, 4).join(",").trim(), lon: +r.lon, lat: +r.lat };
       });
     }
     return ((json && json.features) || []).map((f) => {
       const p = f.properties || {};
       const street = [p.housenumber, p.street].filter(Boolean).join(" ");
       const name = p.name || street || p.city || "Unnamed";
-      const sub = [p.name ? street : "", p.city && p.city !== name ? p.city : "", p.state, p.country].filter(Boolean).join(", ");
+      const kind = p.name && KIND[p.osm_value] ? KIND[p.osm_value] : "";
+      const sub = [kind, p.name ? street : "", p.district || p.locality || "", p.city && p.city !== name ? p.city : ""]
+        .filter(Boolean).join(", ");
       return { name, sub, lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] };
     });
+  }
+
+  function norm(s) {
+    s = String(s || "").toLowerCase();
+    return s.normalize ? s.normalize("NFD").replace(/[\u0300-\u036f]/g, "") : s;
+  }
+  // inside the area only, de-duplicated, best name match first, then nearest first
+  function rankResults(items, q, o) {
+    const toks = norm(q).split(/[^a-z0-9]+/).filter(Boolean);
+    const out = [];
+    items.forEach((it) => {
+      if (!isFinite(it.lat) || !isFinite(it.lon) || !inArea(it.lon, it.lat)) return;
+      if (out.some((x) => x.name === it.name && distM(x.lon, x.lat, it.lon, it.lat) < 60)) return;
+      it.dist = distM(o.lon, o.lat, it.lon, it.lat);
+      const nm = norm(it.name), all = norm(it.name + " " + it.sub);
+      it.tier = toks.every((t) => nm.indexOf(t) >= 0) ? 0 : (toks.every((t) => all.indexOf(t) >= 0) ? 1 : 2);
+      out.push(it);
+    });
+    out.sort((a, b) => a.tier - b.tier || a.dist - b.dist);
+    return out.slice(0, 12);
   }
 
   function parseCoords(q) {
@@ -458,36 +750,63 @@
   }
 
   function attachSearch(input, list, onPick, extraItems) {
-    let timer = null, seq = 0;
-    function render(items) {
+    let timer = null, seq = 0, ctrl = null;
+    const cache = {};
+    function render(items, note) {
       list.innerHTML = "";
       const all = (extraItems ? extraItems() : []).concat(items);
-      if (!all.length) { list.innerHTML = '<li class="r-empty">No results</li>'; }
+      if (!all.length) list.innerHTML = '<li class="r-empty">' + esc(note || "No results in the Chicago area") + "</li>";
       all.forEach((it) => {
         const li = document.createElement("li");
-        li.innerHTML = '<span class="r-name">' + esc(it.name) + "</span>" + (it.sub ? '<span class="r-sub">' + esc(it.sub) + "</span>" : "");
+        if (it.dist != null) {
+          li.setAttribute("data-lat", it.lat); li.setAttribute("data-lon", it.lon);
+          li.setAttribute("data-dist", Math.round(it.dist)); li.setAttribute("data-tier", it.tier);
+        }
+        li.innerHTML = '<span class="r-text"><span class="r-name">' + esc(it.name) + "</span>" +
+          (it.sub ? '<span class="r-sub">' + esc(it.sub) + "</span>" : "") + "</span>" +
+          (it.dist != null ? '<span class="r-dist">' + fmtDist(it.dist) + "</span>" : "");
         li.addEventListener("click", () => { list.classList.add("hidden"); input.blur(); onPick(it); });
         list.appendChild(li);
       });
+      if (note && all.length) list.insertAdjacentHTML("beforeend", '<li class="r-empty">' + esc(note) + "</li>");
       list.classList.remove("hidden");
+    }
+    async function run(q, explicit) {
+      const my = ++seq;
+      if (ctrl) ctrl.abort();
+      ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const o = searchOrigin();
+      const key = (explicit ? "!" : "") + q.toLowerCase() + "@" + o.lat.toFixed(3) + "," + o.lon.toFixed(3);
+      if (cache[key]) { render(cache[key].items, cache[key].note); return; }
+      const t0 = Date.now();
+      try {
+        const res = await geocode(q, explicit, ctrl && ctrl.signal);
+        if (my !== seq) return;
+        cache[key] = res;
+        if (res.via) console.log("GPSMAPS search \"" + q + "\": " + res.items.length + " results in " + (Date.now() - t0) +
+          " ms via " + res.via + ", nearest first from " + (o.user ? "your location" : "the map"));
+        render(res.items, res.note);
+      } catch (e) {
+        if (my !== seq || (e && e.name === "AbortError")) return;
+        render([], "Search unavailable (" + e.message + "). Press Enter to retry.");
+      }
     }
     input.addEventListener("input", () => {
       clearTimeout(timer);
       const q = input.value.trim();
-      if (q.length < 2) { list.classList.add("hidden"); return; }
+      if (q.length < 2) { seq++; list.classList.add("hidden"); return; }
       const coords = parseCoords(q);
-      if (coords) { render(coords); return; }
-      timer = setTimeout(async () => {
-        const my = ++seq;
-        try {
-          const items = await geocode(q);
-          if (my === seq) render(items);
-        } catch (e) {
-          if (my === seq) { list.innerHTML = '<li class="r-empty">Search unavailable (' + esc(e.message) + ")</li>"; list.classList.remove("hidden"); }
-        }
-      }, 350);
+      if (coords) { seq++; render(coords); return; }
+      timer = setTimeout(() => run(q, false), 250); // debounced search-as-you-type
     });
-    input.addEventListener("keydown", (e) => { if (e.key === "Escape") list.classList.add("hidden"); });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") list.classList.add("hidden");
+      if (e.key === "Enter") {
+        clearTimeout(timer);
+        const q = input.value.trim();
+        if (q.length >= 2 && !parseCoords(q)) run(q, true);
+      }
+    });
     if (extraItems) input.addEventListener("focus", () => render([]));
   }
 
@@ -509,7 +828,8 @@
     setFollow(false);
     openSheet(
       "<h2>" + esc(p.name) + "</h2>" +
-      '<div class="sub">' + esc(p.sub || (p.lat.toFixed(5) + ", " + p.lon.toFixed(5))) + "</div>" +
+      '<div class="sub">' + esc(p.sub || (p.lat.toFixed(5) + ", " + p.lon.toFixed(5))) +
+      (myLoc && myLoc.source !== "cache" ? " · " + fmtDist(distM(myLoc.lon, myLoc.lat, p.lon, p.lat)) + " away" : "") + "</div>" +
       '<div class="actions"><button class="btn primary" id="sheetDir">Directions</button>' +
       '<button class="btn" id="sheetCopy">' + p.lat.toFixed(5) + ", " + p.lon.toFixed(5) + "</button></div>"
     );
@@ -651,12 +971,15 @@
     if (routeTo) computeRoute(); else { closeSheet(); $("toInput").focus(); }
   }
   function closeDirections() {
+    if (nav.active) { endNav("closed"); return; }
     routeSeq++;
+    currentPath = null;
     $("dirPanel").classList.add("hidden");
     $("dirResults").classList.add("hidden");
     $("topbar").classList.remove("hidden");
     if (map.getSource("route")) map.getSource("route").setData(emptyFC());
     if (map.getSource("route-ends")) map.getSource("route-ends").setData(emptyFC());
+    if (map.getSource("route-done")) map.getSource("route-done").setData(emptyFC());
     closeSheet();
   }
 
@@ -695,14 +1018,21 @@
 
   const SIGN_ICON = { "-3": "↲", "-2": "↰", "-1": "↖", "0": "↑", "1": "↗", "2": "↱", "3": "↳", "4": "◉", "6": "↻", "8": "↶" };
 
+  function stepsHtml(path) {
+    return (path.instructions || []).map((i, k) =>
+      '<li data-step="' + k + '"><span class="ic">' + (SIGN_ICON[String(i.sign)] || "↑") + '</span><span class="t">' + esc(i.text) +
+      '</span><span class="d">' + (i.distance > 0 ? fmtDist(i.distance) : "") + "</span></li>").join("");
+  }
+
   function showRoute(path, a, b) {
+    currentPath = path;
     const line = { type: "Feature", geometry: path.points, properties: {} };
     map.getSource("route").setData(line);
+    if (map.getSource("route-done")) map.getSource("route-done").setData(emptyFC());
     map.getSource("route-ends").setData({ type: "Feature", geometry: { type: "Point", coordinates: path.points.coordinates[0] || a }, properties: {} });
     if (routeTo && !routeTo.mine) setPlaceMarker(b[0], b[1]);
     setFollow(false);
-    const steps = (path.instructions || []).map((i) =>
-      '<li><span class="ic">' + (SIGN_ICON[String(i.sign)] || "↑") + '</span><span class="t">' + esc(i.text) + '</span><span class="d">' + (i.distance > 0 ? fmtDist(i.distance) : "") + "</span></li>").join("");
+    const steps = stepsHtml(path);
     const label = CFG.routerUrl ? "GraphHopper (" + esc(CFG.profile) + ")" : esc(MODE_SUB[routeMode]);
     openSheet(
       '<div><span class="route-time">' + fmtTime(path.time) + '</span><span class="route-dist">(' + fmtDist(path.distance) + ")</span></div>" +
@@ -721,12 +1051,247 @@
       const hidden = $("stepList").classList.toggle("hidden");
       $("showSteps").textContent = hidden ? "Steps" : "Hide steps";
     };
-    $("startNav").onclick = () => {
-      if (!myLoc) { toast("Waiting for GPS…"); return; }
-      setFollow(true);
-      map.easeTo({ center: [myLoc.lon, myLoc.lat], zoom: 17, pitch: 45, duration: 800 });
-      closeSheet();
-    };
+    $("startNav").onclick = startNav;
+  }
+
+  // ---------- turn-by-turn navigation ----------
+  // The route is projected to local metres once; every fix is snapped to it to get the
+  // distance travelled, the next manoeuvre, what is left, and whether we are off the route.
+  const nav = {
+    active: false, path: null, steps: [], coords: null, xy: null, cum: null, total: 0,
+    lon0: 0, lat0: 0, kx: 1, ky: 1, stepPos: [], step: 0, seg: 0, along: 0, remaining: 0, remainingTime: 0,
+    offCount: 0, offSince: 0, offRoute: false, rerouting: false, lastReroute: 0, reroutes: 0, arrived: false,
+    dest: null, destName: "", lastLine: -1, wake: null, followZoom: 17.5, zoomVotes: 0, bearing: 0
+  };
+
+  function navLoadPath(path) {
+    const c = path.points.coordinates, n = c.length;
+    nav.path = path; nav.coords = c; nav.steps = path.instructions || [];
+    nav.lon0 = c[0][0]; nav.lat0 = c[0][1];
+    nav.kx = 111320 * Math.cos(nav.lat0 * D2R); nav.ky = 110574;
+    nav.xy = new Float64Array(n * 2); nav.cum = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      nav.xy[2 * i] = (c[i][0] - nav.lon0) * nav.kx;
+      nav.xy[2 * i + 1] = (c[i][1] - nav.lat0) * nav.ky;
+      if (i) nav.cum[i] = nav.cum[i - 1] + Math.hypot(nav.xy[2 * i] - nav.xy[2 * i - 2], nav.xy[2 * i + 1] - nav.xy[2 * i - 1]);
+    }
+    nav.total = nav.cum[n - 1];
+    nav.stepPos = nav.steps.map((st) => nav.cum[Math.min(n - 1, Math.max(0, (st.interval || [0])[0]))]);
+    nav.step = Math.min(1, Math.max(0, nav.steps.length - 1));
+    nav.seg = 0; nav.along = 0; nav.offCount = 0; nav.offRoute = false; nav.lastLine = -1;
+    nav.remaining = nav.total; nav.remainingTime = path.time || 0;
+    $("navSteps").innerHTML = stepsHtml(path);
+  }
+
+  function navSnap(lon, lat) {
+    const px = (lon - nav.lon0) * nav.kx, py = (lat - nav.lat0) * nav.ky, xy = nav.xy;
+    const last = nav.coords.length - 1;
+    function scan(a, b) {
+      let best = null;
+      for (let i = a; i < b; i++) {
+        const x1 = xy[2 * i], y1 = xy[2 * i + 1], dx = xy[2 * i + 2] - x1, dy = xy[2 * i + 3] - y1;
+        const L2 = dx * dx + dy * dy;
+        let t = L2 ? ((px - x1) * dx + (py - y1) * dy) / L2 : 0;
+        t = t < 0 ? 0 : (t > 1 ? 1 : t);
+        const qx = x1 + t * dx, qy = y1 + t * dy, d = Math.hypot(px - qx, py - qy);
+        if (!best || d < best.d) best = { i, t, d, qx, qy };
+      }
+      return best;
+    }
+    // look near the last position first (routes can double back on themselves)
+    let best = scan(Math.max(0, nav.seg - 3), Math.min(last, nav.seg + 400));
+    if (!best || best.d > 25) {
+      const all = scan(0, last);
+      if (all && (!best || all.d < best.d - 5)) best = all;
+    }
+    if (!best) return { i: 0, t: 0, d: Infinity, along: 0, lon, lat, bearing: null };
+    const i = best.i;
+    best.along = nav.cum[i] + best.t * (nav.cum[i + 1] - nav.cum[i]);
+    best.lon = nav.lon0 + best.qx / nav.kx;
+    best.lat = nav.lat0 + best.qy / nav.ky;
+    // direction of the road ~20 m ahead (steadier than one short segment)
+    let j = i + 1;
+    while (j < last && nav.cum[j] - best.along < 20) j++;
+    const p = nav.coords[j];
+    best.bearing = distM(best.lon, best.lat, p[0], p[1]) > 1 ? bearingTo(best.lon, best.lat, p[0], p[1]) : null;
+    return best;
+  }
+
+  function zoomForSpeed(v) {
+    const z = v < 3 ? 17.5 : (v < 8 ? 17 : (v < 18 ? 16 : 15));
+    if (z === nav.followZoom) nav.zoomVotes = 0;
+    else if (++nav.zoomVotes >= 2) { nav.followZoom = z; nav.zoomVotes = 0; }
+    return nav.followZoom;
+  }
+
+  function navOnFix(loc, jump, sinceLast) {
+    if (!nav.coords) return;
+    const s = navSnap(loc.lon, loc.lat);
+    const offLimit = Math.max(35, Math.min(60, loc.acc || 0));
+    let lon = loc.lon, lat = loc.lat, bearing = loc.heading;
+    if (s.d > offLimit) {
+      if (!nav.offCount) nav.offSince = loc.ts;
+      nav.offCount++;
+      nav.offRoute = true;
+      if (nav.offCount >= 2 && loc.ts - nav.offSince >= 3000) navReroute(loc, Math.round(s.d) + " m from the route");
+    } else {
+      nav.offCount = 0;
+      nav.offRoute = false;
+      nav.seg = s.i;
+      nav.along = s.along;
+      if (s.d < 20) { lon = s.lon; lat = s.lat; } // draw the dot on the line
+      if (s.bearing != null) bearing = s.bearing;
+    }
+    // next manoeuvre: advance once we are 8 m past the current one
+    let k = nav.step;
+    while (k < nav.steps.length - 1 && nav.stepPos[k] - nav.along < -8) k++;
+    if (k !== nav.step) {
+      nav.step = k;
+      console.log("GPSMAPS nav step " + k + "/" + (nav.steps.length - 1) + ": " + nav.steps[k].text);
+    }
+    nav.remaining = Math.max(0, nav.total - nav.along);
+    let t = 0;
+    for (let i = k; i < nav.steps.length; i++) t += nav.steps[i].time || 0;
+    const prevStep = nav.steps[k - 1];
+    if (prevStep && prevStep.distance > 0) t += (prevStep.time || 0) * Math.min(1, Math.max(0, nav.stepPos[k] - nav.along) / prevStep.distance);
+    nav.remainingTime = t;
+    const dDest = distM(loc.lon, loc.lat, nav.dest[0], nav.dest[1]);
+    if (dDest < Math.max(15, Math.min(30, loc.acc || 0)) || (!nav.offRoute && nav.remaining < 15)) { navArrive(); return; }
+    if (!nav.offRoute) navUpdateLine(s);
+    navRenderUI();
+    if (bearing != null) nav.bearing = bearing;
+    const v = loc.speed != null ? loc.speed : (loc.speedEst || 0);
+    moveTo(lon, lat, { jump, duration: Math.min(1000, (sinceLast || 0) * 0.9), bearing: headingUp ? nav.bearing : 0, zoom: zoomForSpeed(v) });
+  }
+
+  function lineFeature(coords) { return { type: "Feature", geometry: { type: "LineString", coordinates: coords }, properties: {} }; }
+  function navUpdateLine(s) {
+    if (nav.lastLine >= 0 && Math.abs(nav.along - nav.lastLine) < 3) return;
+    nav.lastLine = nav.along;
+    const c = nav.coords, p = [s.lon, s.lat];
+    const done = c.slice(0, s.i + 1); done.push(p);
+    map.getSource("route").setData(lineFeature([p].concat(c.slice(s.i + 1))));
+    map.getSource("route-done").setData(lineFeature(done));
+  }
+
+  function navRenderUI() {
+    const st = nav.steps[nav.step] || {};
+    $("navBanner").classList.toggle("off", nav.offRoute || nav.rerouting);
+    $("nbIcon").textContent = nav.rerouting ? "⟳" : (SIGN_ICON[String(st.sign)] || "↑");
+    $("nbText").textContent = nav.rerouting ? "Rerouting…" : (st.text || "");
+    $("nbDist").textContent = nav.rerouting ? "" : fmtDist(Math.max(0, (nav.stepPos[nav.step] || 0) - nav.along));
+    $("nvTime").textContent = fmtTime(nav.remainingTime);
+    const eta = new Date(Date.now() + nav.remainingTime);
+    $("nvSub").textContent = fmtDist(nav.remaining) + " · arrive " + eta.getHours() + ":" + ("0" + eta.getMinutes()).slice(-2);
+    Array.prototype.forEach.call($("navSteps").children, (li, i) => {
+      li.classList.toggle("current", i === nav.step);
+      li.classList.toggle("done", i < nav.step);
+    });
+  }
+
+  async function navReroute(loc, why) {
+    if (nav.rerouting || Date.now() - nav.lastReroute < 8000) return;
+    nav.rerouting = true;
+    nav.lastReroute = Date.now();
+    console.log("GPSMAPS nav off route (" + why + "), rerouting");
+    navRenderUI();
+    try {
+      const a = [loc.lon, loc.lat];
+      const path = CFG.routerUrl ? await graphhopperRoute(a, nav.dest) : await Router.route(a, nav.dest, routeMode);
+      if (!nav.active) return;
+      nav.reroutes++;
+      currentPath = path;
+      navLoadPath(path);
+      map.getSource("route").setData(lineFeature(path.points.coordinates));
+      map.getSource("route-done").setData(emptyFC());
+      console.log("GPSMAPS nav reroute ok #" + nav.reroutes + " distance=" + Math.round(path.distance) + "m steps=" + nav.steps.length);
+      nav.rerouting = false;
+      if (myLoc) navOnFix(myLoc, false, 0);
+    } catch (e) {
+      console.warn("GPSMAPS nav reroute failed: " + e.message);
+      toast("Can't find a new route: " + e.message);
+    } finally {
+      nav.rerouting = false;
+    }
+  }
+
+  async function requestWakeLock() {
+    // keep the screen on while navigating: browsers stop location updates when it turns off
+    if (!nav.active || nav.wake || document.hidden || !navigator.wakeLock) return;
+    try {
+      nav.wake = await navigator.wakeLock.request("screen");
+      nav.wake.addEventListener("release", () => { nav.wake = null; });
+    } catch (e) { console.info("GPSMAPS wake lock unavailable: " + e.message); }
+  }
+
+  function navPadding() {
+    return { top: Math.round(window.innerHeight * 0.42), bottom: 90, left: 0, right: 0 };
+  }
+
+  function startNav() {
+    if (!myLoc) { toast("Waiting for GPS…"); return; }
+    if (!currentPath) return;
+    nav.active = true; nav.arrived = false; nav.reroutes = 0; nav.lastReroute = 0;
+    nav.dest = pointOf(routeTo) || currentPath.points.coordinates[currentPath.points.coordinates.length - 1];
+    nav.destName = (routeTo && routeTo.name) || "destination";
+    const v = myLoc.speed || 0;
+    nav.followZoom = v < 3 ? 17.5 : (v < 8 ? 17 : (v < 18 ? 16 : 15));
+    nav.bearing = map.getBearing();
+    navLoadPath(currentPath);
+    document.body.classList.add("navigating");
+    closeSheet();
+    ["dirPanel", "dirResults", "topbar", "searchResults"].forEach((id) => $(id).classList.add("hidden"));
+    ["navBanner", "navBar"].forEach((id) => $(id).classList.remove("hidden"));
+    $("navSteps").classList.add("hidden");
+    updateAccuracy();
+    if (map.setPadding) map.setPadding(navPadding());
+    map.jumpTo({ pitch: 45 });
+    setFollow(true);
+    console.log("GPSMAPS nav start to " + nav.destName + " distance=" + Math.round(nav.total) + "m steps=" + nav.steps.length);
+    navOnFix(myLoc, true, 0);
+    requestWakeLock();
+  }
+
+  function endNav(reason) {
+    if (!nav.active) return;
+    nav.active = false;
+    cancelAnim();
+    if (nav.wake) { nav.wake.release().catch(() => {}); nav.wake = null; }
+    document.body.classList.remove("navigating");
+    ["navBanner", "navBar", "navSteps", "recenterBtn"].forEach((id) => $(id).classList.add("hidden"));
+    if (map.setPadding) map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
+    console.log("GPSMAPS nav end (" + reason + ")");
+    closeDirections();
+    cameraBusyUntil = Date.now() + 600;
+    map.easeTo({ pitch: 0, bearing: 0, zoom: Math.min(map.getZoom(), 16), duration: 500 });
+    updateAccuracy();
+    refreshWatch("navigation ended");
+  }
+
+  function navArrive() {
+    nav.arrived = true;
+    const name = nav.destName;
+    console.log("GPSMAPS nav arrived at " + name + " (" + nav.reroutes + " reroutes)");
+    endNav("arrived");
+    openSheet('<h2>You have arrived</h2><div class="sub">' + esc(name) + '</div>' +
+      '<div class="actions"><button class="btn primary" id="arrDone">Done</button></div>');
+    $("arrDone").onclick = closeSheet;
+  }
+
+  function recenter() {
+    if (!myLoc) return;
+    setFollow(true);
+    if (nav.active) navOnFix(myLoc, false, 400);
+    else map.easeTo({ center: [myLoc.lon, myLoc.lat], zoom: Math.max(map.getZoom(), 16), duration: 600 });
+  }
+
+  function toggleHeading() {
+    headingUp = !headingUp;
+    localStorage.setItem("gpsmaps.headingUp", headingUp ? "1" : "0");
+    $("headingBtn").classList.toggle("active", headingUp);
+    toast(headingUp ? "Direction of travel up" : "North up", 1500);
+    if (nav.active && follow && myLoc) navOnFix(myLoc, false, 400);
+    else if (!headingUp) map.easeTo({ bearing: 0, duration: 400 });
   }
 
   // #route=lat,lon;lat,lon[;mode] opens directions between two points (shareable link,
@@ -873,9 +1438,15 @@
     setMode(routeMode, false);
     $("locateBtn").onclick = () => {
       if (!myLoc) { toast(Native ? "Waiting for GPS fix… (outdoors, can take 30 s – 2 min)" : "Waiting for location…"); return; }
-      setFollow(true);
-      map.easeTo({ center: [myLoc.lon, myLoc.lat], zoom: Math.max(map.getZoom(), 16), duration: 600 });
+      recenter();
     };
+    $("recenterBtn").onclick = recenter;
+    $("headingBtn").onclick = toggleHeading;
+    $("headingBtn").classList.toggle("active", headingUp);
+    $("navEnd").onclick = () => endNav("ended by user");
+    $("navStepsBtn").onclick = () => $("navSteps").classList.toggle("hidden");
+    $("miInstall").onclick = installApp;
+    $("installClose").onclick = () => $("installDlg").classList.add("hidden");
     $("layersBtn").onclick = downloadOffline;
     $("menuBtn").onclick = openDrawer;
     $("drawerScrim").onclick = closeDrawer;
@@ -890,16 +1461,67 @@
     $("map").addEventListener("click", () => { $("searchResults").classList.add("hidden"); $("dirResults").classList.add("hidden"); });
   }
 
+  // ---------- install (Add to Home Screen) ----------
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  function isStandalone() {
+    return (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
+  }
+  function updateInstallItem() { $("miInstall").classList.toggle("hidden", !!Native || isStandalone()); }
+  function installApp() {
+    closeDrawer();
+    const bip = window.__gpsmapsInstallPrompt; // beforeinstallprompt, captured early by boot.js
+    if (bip) {
+      window.__gpsmapsInstallPrompt = null;
+      console.log("GPSMAPS install: showing the browser's install prompt");
+      Promise.resolve(bip.prompt()).then(() => bip.userChoice).then((c) => {
+        console.log("GPSMAPS install prompt: " + (c && c.outcome));
+        updateInstallItem();
+      }).catch((e) => console.warn("GPSMAPS install prompt failed: " + e.message));
+      return;
+    }
+    $("installIOS").classList.toggle("hidden", !isIOS);
+    $("installOther").classList.toggle("hidden", isIOS);
+    $("installDlg").classList.remove("hidden");
+    console.log("GPSMAPS install: showing " + (isIOS ? "iOS" : "browser menu") + " instructions");
+  }
+  window.addEventListener("gpsmaps-installprompt", updateInstallItem);
+  window.addEventListener("appinstalled", () => { window.__gpsmapsInstallPrompt = null; updateInstallItem(); toast("GPS Maps installed"); });
+
+  // ---------- service worker: offline app shell + update flow ----------
   function registerSW() {
     if (Native) return; // assets are served by the native app
-    if ("serviceWorker" in navigator && window.isSecureContext) {
-      navigator.serviceWorker.register("sw.js").catch((e) => console.warn("SW registration failed", e));
-    }
+    if (!("serviceWorker" in navigator) || !window.isSecureContext) return;
+    let updateRequested = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (updateRequested) location.reload();
+    });
+    navigator.serviceWorker.register("sw.js").then((reg) => {
+      const offer = (w) => {
+        if (!navigator.serviceWorker.controller) return; // first install: nothing to update
+        console.log("GPSMAPS update available");
+        $("updateBar").classList.remove("hidden");
+        $("updateBtn").onclick = () => {
+          if (nav.active && !confirm("Reload now? Navigation will stop.")) return;
+          updateRequested = true;
+          w.postMessage({ type: "SKIP_WAITING" });
+        };
+      };
+      if (reg.waiting) offer(reg.waiting);
+      reg.addEventListener("updatefound", () => {
+        const w = reg.installing;
+        if (w) w.addEventListener("statechange", () => { if (w.state === "installed") offer(w); });
+      });
+      let lastCheck = Date.now();
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden && Date.now() - lastCheck > 3600000) { lastCheck = Date.now(); reg.update().catch(() => {}); }
+      });
+    }).catch((e) => console.warn("SW registration failed: " + e.message));
   }
 
   wire();
+  updateInstallItem();
   registerSW();
-  init().then(startBrowserGeolocation).catch((e) => { console.error(e); toast("Map failed to start: " + e.message, 8000); });
+  init().then(startGeolocation).catch((e) => { console.error(e); toast("Map failed to start: " + e.message, 8000); });
   // Warm up the router in the background so the first route is instant.
   if (!CFG.routerUrl) setTimeout(() => Router.load().catch((e) => console.warn("router: " + e.message)), 1500);
   window.addEventListener("hashchange", () => { if (document.body.classList.contains("map-ready")) applyHashRoute(); });

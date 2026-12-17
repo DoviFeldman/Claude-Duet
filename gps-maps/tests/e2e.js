@@ -1,35 +1,54 @@
-// Headless browser test of the GPS Maps web app (mobile viewport).
-//   BASE_URL=http://localhost:8765/ OUT=out node e2e.js
-//   STUB=1  -> answer OpenFreeMap / Photon / Nominatim requests locally (for sandboxes
-//              without internet); everything else, including the road graph, is real.
-// Checks: map loads, blue location dot, search shows Chicago results, a route is computed
-// by the built-in router in all modes (with turn list), no console errors.
+// Headless browser test of the GPS Maps web app.
+//   BASE_URL=http://localhost:8765/ OUT=out DEVICE=desktop|android|iphone node e2e.js
+//   DEVICE   desktop = Chromium 1280x800; android = Chromium emulating a Galaxy S phone;
+//            iphone = WebKit emulating an iPhone (needs `npx playwright install webkit`).
+//   STUB=1   answer OpenFreeMap / Photon / Nominatim requests locally (for sandboxes
+//            without internet); everything else, including the road graph, is real.
+//   Add ?legacy=1 to BASE_URL for the MapLibre 1.15 engine used by old WebViews.
+// Checks: map + location dot, Chicago-only search ranked by distance (place and chain),
+// debounced search-as-you-type, routes in all modes, install menu item, page hidden ->
+// GPS watch stopped -> visible -> fresh fix within a second, turn-by-turn navigation fed
+// with simulated GPS at walking and driving speed (camera follows, steps advance, distance
+// left drops, off-route reroute, arrival), last known position after reload, manifest +
+// service worker + offline start (Chromium), and no console errors.
 "use strict";
 const fs = require("fs");
 const path = require("path");
-let chromium;
-try { chromium = require("playwright").chromium; } catch (e) { chromium = require(path.join(process.env.NODE_PATH || "", "playwright")).chromium; }
+let pw;
+try { pw = require("playwright"); } catch (e) { pw = require(path.join(process.env.NODE_PATH || "", "playwright")); }
 
 const BASE = process.env.BASE_URL || "http://localhost:8765/";
 const OUT = process.env.OUT || "out";
 const STUB = process.env.STUB === "1";
+const DEVICE = process.env.DEVICE || "android";
+const LEGACY = /[?&]legacy=1/.test(BASE);
 const HERE = { latitude: 41.9088, longitude: -87.6776, accuracy: 25 }; // Wicker Park
+const AREA = [-87.96, 41.62, -87.50, 42.08]; // config.js searchBbox
 fs.mkdirSync(OUT, { recursive: true });
 
 const errors = [];
 const logs = [];
-const results = { base: BASE, stub: STUB, checks: [] };
+const results = { base: BASE, device: DEVICE, stub: STUB, checks: [] };
 function check(name, ok, detail) {
   results.checks.push({ name, ok: !!ok, detail });
   console.log((ok ? "PASS " : "FAIL ") + name + (detail ? " - " + detail : ""));
+  return !!ok;
 }
 
+// ---------- stubs (STUB=1 only) ----------
 const PLACES = [
-  { name: "Millennium Park", city: "Chicago", state: "Illinois", country: "United States", lon: -87.6226, lat: 41.8826 },
-  { name: "Millennium Park Station", city: "Chicago", state: "Illinois", country: "United States", lon: -87.6243, lat: 41.8843 }
+  { name: "Millennium Park", city: "Chicago", lon: -87.6226, lat: 41.8826, osm_value: "park" },
+  { name: "Millennium Park Station", city: "Chicago", lon: -87.6243, lat: 41.8843, osm_value: "station" },
+  { name: "Millennium Park", city: "Columbus", lon: -82.9988, lat: 39.9612, osm_value: "park" } // outside the area
 ];
-
-// a street-grid-like set of lines around Chicago so stubbed maps have visible content
+const WALGREENS = [ // deliberately unsorted, two outside the Chicago area
+  { name: "Walgreens", street: "N Michigan Ave", housenumber: "757", city: "Chicago", lon: -87.6244, lat: 41.8968 },
+  { name: "Walgreens", street: "Broadway", housenumber: "1372", city: "New York", lon: -73.9873, lat: 40.7527 },
+  { name: "Walgreens", street: "N Milwaukee Ave", housenumber: "1372", city: "Chicago", lon: -87.6702, lat: 41.9067 },
+  { name: "Walgreens", street: "W North Ave", housenumber: "1601", city: "Chicago", lon: -87.6680, lat: 41.9104 },
+  { name: "Walgreens", street: "Main St", city: "Springfield", lon: -89.6501, lat: 39.7817 },
+  { name: "Walgreens", street: "N Ashland Ave", housenumber: "1554", city: "Chicago", lon: -87.6675, lat: 41.9099 }
+];
 function stubGrid() {
   const f = [];
   for (let i = 0; i <= 60; i++) {
@@ -39,7 +58,6 @@ function stubGrid() {
   }
   return { type: "FeatureCollection", features: f };
 }
-
 async function stub(context) {
   await context.route("https://tiles.openfreemap.org/**", (route) => {
     const u = route.request().url();
@@ -55,12 +73,79 @@ async function stub(context) {
     }
     return route.fulfill({ status: 200, contentType: "application/x-protobuf", body: Buffer.alloc(0) });
   });
-  await context.route("https://photon.komoot.io/**", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({
-    type: "FeatureCollection",
-    features: PLACES.map((p) => ({ type: "Feature", geometry: { type: "Point", coordinates: [p.lon, p.lat] },
-      properties: { name: p.name, city: p.city, state: p.state, country: p.country } })) }) }));
+  await context.route("https://photon.komoot.io/**", (route) => {
+    const q = new URL(route.request().url()).searchParams.get("q") || "";
+    const list = /walg/i.test(q) ? WALGREENS : PLACES;
+    return route.fulfill({ contentType: "application/json", body: JSON.stringify({ type: "FeatureCollection",
+      features: list.map((p) => ({ type: "Feature", geometry: { type: "Point", coordinates: [p.lon, p.lat] },
+        properties: { name: p.name, street: p.street, housenumber: p.housenumber, city: p.city, osm_value: p.osm_value || "pharmacy",
+          state: "Illinois", country: "United States" } })) }) });
+  });
   await context.route("https://nominatim.openstreetmap.org/**", (route) => route.fulfill({ contentType: "application/json",
-    body: JSON.stringify(PLACES.map((p) => ({ name: p.name, display_name: p.name + ", Chicago, Illinois, United States", lon: String(p.lon), lat: String(p.lat) }))) }));
+    body: JSON.stringify(PLACES.map((p) => ({ name: p.name, display_name: p.name + ", " + p.city + ", United States", lon: String(p.lon), lat: String(p.lat) }))) }));
+}
+
+// ---------- test hooks injected before the app loads ----------
+// navigator.geolocation wrapper: passes through to the browser (Playwright's emulated
+// position) until __geo.takeover(); then positions come from __geo.push(), with speed,
+// heading and timestamps. Counts active watches so the test can see them stop.
+// Document visibility override: __vis.hide() / __vis.show() fire visibilitychange.
+function hooks() {
+  const real = navigator.geolocation;
+  const cfg = JSON.parse(sessionStorage.getItem("geoShim") || "{}");
+  const G = window.__geo = { mode: cfg.mode || "real", watches: {}, nextId: 1, last: null, gcpCalls: 0, watchCalls: 0, clearCalls: 0,
+    gcpDelay: 100, watchDelay: 1000, silent: !!cfg.silent, log: [] };
+  function pos(p) {
+    return { timestamp: p.ts || Date.now(), coords: { latitude: p.lat, longitude: p.lon, accuracy: p.acc || 8, altitude: null,
+      altitudeAccuracy: null, heading: p.heading == null ? null : p.heading, speed: p.speed == null ? null : p.speed } };
+  }
+  const fake = {
+    watchPosition(ok, err, opts) {
+      const id = G.nextId++;
+      const w = { ok, err, opts, realId: null };
+      G.watchCalls++;
+      G.log.push("watch " + id + " high=" + !!(opts && opts.enableHighAccuracy));
+      if (G.mode === "real") w.realId = real.watchPosition.call(real, ok, err, opts);
+      else if (G.last && !G.silent) setTimeout(() => { if (G.watches[id] && G.last) ok(pos(G.last)); }, G.watchDelay);
+      G.watches[id] = w;
+      return id;
+    },
+    clearWatch(id) {
+      G.clearCalls++;
+      const w = G.watches[id];
+      if (w && w.realId != null) real.clearWatch.call(real, w.realId);
+      delete G.watches[id];
+    },
+    getCurrentPosition(ok, err, opts) {
+      G.gcpCalls++;
+      if (G.mode === "real") return real.getCurrentPosition.call(real, ok, err, opts);
+      setTimeout(() => { if (G.last && !G.silent) ok(pos(G.last)); }, G.gcpDelay);
+    }
+  };
+  G.active = () => Object.keys(G.watches).length;
+  G.takeover = () => {
+    G.mode = "fake";
+    Object.keys(G.watches).forEach((k) => { const w = G.watches[k]; if (w.realId != null) { real.clearWatch.call(real, w.realId); w.realId = null; } });
+  };
+  G.setLast = (p) => { G.last = p; };
+  G.push = (p) => { G.last = p; G.silent = false; Object.keys(G.watches).forEach((k) => G.watches[k].ok(pos(p))); };
+  G.pushSeq = (list, gap) => new Promise((resolve) => {
+    let i = 0;
+    (function next() {
+      if (i >= list.length) return resolve(i);
+      G.push(list[i++]);
+      setTimeout(next, gap);
+    })();
+  });
+  Object.defineProperty(Navigator.prototype, "geolocation", { get() { return fake; }, configurable: true });
+
+  let hidden = false;
+  Object.defineProperty(Document.prototype, "hidden", { get() { return hidden; }, configurable: true });
+  Object.defineProperty(Document.prototype, "visibilityState", { get() { return hidden ? "hidden" : "visible"; }, configurable: true });
+  window.__vis = {
+    hide() { hidden = true; document.dispatchEvent(new Event("visibilitychange")); },
+    show() { hidden = false; document.dispatchEvent(new Event("visibilitychange")); window.dispatchEvent(new Event("focus")); }
+  };
 }
 
 function waitLog(re, ms, from) {
@@ -70,35 +155,91 @@ function waitLog(re, ms, from) {
     const iv = setInterval(() => {
       for (let i = start; i < logs.length; i++) if (re.test(logs[i])) { clearInterval(iv); return resolve(logs[i]); }
       if (Date.now() - t0 > ms) { clearInterval(iv); reject(new Error("timeout waiting for log " + re)); }
-    }, 100);
+    }, 50);
   });
 }
 
+// ---------- geometry for the GPS simulation ----------
+const D2R = Math.PI / 180;
+function distM(a, b) { // [lon, lat]
+  const dLat = (b[1] - a[1]) * D2R, dLon = (b[0] - a[0]) * D2R;
+  const s = Math.sin(dLat / 2) ** 2 + Math.cos(a[1] * D2R) * Math.cos(b[1] * D2R) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371008.8 * Math.asin(Math.min(1, Math.sqrt(s)));
+}
+function bearing(a, b) {
+  const y = Math.sin((b[0] - a[0]) * D2R) * Math.cos(b[1] * D2R);
+  const x = Math.cos(a[1] * D2R) * Math.sin(b[1] * D2R) - Math.sin(a[1] * D2R) * Math.cos(b[1] * D2R) * Math.cos((b[0] - a[0]) * D2R);
+  return (Math.atan2(y, x) / D2R + 360) % 360;
+}
+function offset(p, brg, m) {
+  return [p[0] + m * Math.sin(brg * D2R) / (111320 * Math.cos(p[1] * D2R)), p[1] + m * Math.cos(brg * D2R) / 110574];
+}
+// points every `step` metres along a line from s0 to s1, with heading
+function sample(coords, s0, s1, step) {
+  const out = [];
+  let acc = 0, s = s0;
+  for (let i = 0; i < coords.length - 1 && s <= s1; i++) {
+    const L = distM(coords[i], coords[i + 1]);
+    while (s <= acc + L && s <= s1) {
+      const k = L ? (s - acc) / L : 0;
+      out.push({ p: [coords[i][0] + (coords[i + 1][0] - coords[i][0]) * k, coords[i][1] + (coords[i + 1][1] - coords[i][1]) * k],
+        heading: bearing(coords[i], coords[i + 1]) });
+      s += step;
+    }
+    acc += L;
+  }
+  return out;
+}
+function lineLength(coords) { let t = 0; for (let i = 1; i < coords.length; i++) t += distM(coords[i - 1], coords[i]); return t; }
+
+function pickDevice(names) {
+  for (const n of names) if (pw.devices[n]) return Object.assign({ name: n }, pw.devices[n]);
+  return null;
+}
+
 (async () => {
-  // full Chromium in new headless mode (closer to a real browser than the headless shell)
-  const browser = await chromium.launch({
-    channel: process.env.PW_CHANNEL || undefined,
-    args: ["--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--force-gpu-mem-available-mb=2048"]
-  });
-  const context = await browser.newContext({
-    viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
+  let browserType = pw.chromium, ctxOpts;
+  if (DEVICE === "iphone") {
+    browserType = pw.webkit;
+    const d = pickDevice(["iPhone 15", "iPhone 14", "iPhone 13", "iPhone 12"]);
+    results.deviceName = d.name;
+    delete d.name; delete d.defaultBrowserType;
+    ctxOpts = d;
+  } else if (DEVICE === "android") {
+    const d = pickDevice(["Galaxy S24", "Galaxy S9+", "Galaxy S8"]);
+    results.deviceName = d.name;
+    delete d.name; delete d.defaultBrowserType;
+    ctxOpts = d;
+  } else {
+    results.deviceName = "Desktop Chromium";
+    ctxOpts = { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 };
+  }
+  console.log("device: " + results.deviceName + " (" + browserType.name() + ")" + (LEGACY ? " legacy engine" : ""));
+  const launch = browserType === pw.chromium
+    ? { channel: process.env.PW_CHANNEL || undefined, args: ["--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--force-gpu-mem-available-mb=2048"] }
+    : {};
+  const browser = await browserType.launch(launch);
+  const context = await browser.newContext(Object.assign({}, ctxOpts, {
     geolocation: HERE, permissions: ["geolocation"], locale: "en-US",
-    serviceWorkers: "block" // keep runs deterministic
-  });
+    serviceWorkers: "block" // deterministic; the service worker has its own test below
+  }));
   if (STUB) await stub(context);
+  await context.addInitScript(hooks);
   const page = await context.newPage();
   page.on("console", (m) => {
     const t = m.text();
     logs.push(t);
+    if (/^GPSMAPS (nav|resume|geo|install|search)/.test(t)) console.log("   [app] " + t);
     if (m.type() === "error") errors.push("console: " + t);
   });
   page.on("pageerror", (e) => errors.push("pageerror: " + e.message));
   page.on("requestfailed", (r) => {
     const f = r.failure() && r.failure().errorText;
-    if (f && !/ERR_ABORTED/.test(f)) errors.push("requestfailed: " + r.url() + " " + f);
+    if (f && !/ERR_ABORTED|cancel|abort/i.test(f)) errors.push("requestfailed: " + r.url() + " " + f);
   });
+  const searchRequests = [];
+  page.on("request", (r) => { if (/photon\.komoot\.io|nominatim\.openstreetmap\.org/.test(r.url())) searchRequests.push(r.url()); });
 
-  // wait until the map has finished moving and loading tiles
   async function settle(ms, name) {
     const t0 = Date.now();
     const r = await page.evaluate((limit) => new Promise((resolve) => {
@@ -107,47 +248,127 @@ function waitLog(re, ms, from) {
       const t = setTimeout(() => resolve("timeout, tiles loaded=" + (m.areTilesLoaded ? m.areTilesLoaded() : "?")), limit);
       const done = () => { clearTimeout(t); setTimeout(() => resolve("idle"), 300); };
       if (m.loaded() && !m.isMoving() && (!m.areTilesLoaded || m.areTilesLoaded())) done(); else m.once("idle", done);
-    }), STUB ? 10000 : 45000).catch((e) => "error " + e.message);
+    }), STUB ? 8000 : 30000).catch((e) => "error " + e.message);
     console.log("   settle " + (name || "") + ": " + r + " after " + (Date.now() - t0) + " ms");
     await page.waitForTimeout(ms || 500);
   }
-  // Page screenshot, plus the map canvas read back from WebGL: headless Chromium on CI
-  // runners sometimes fails to composite fresh WebGL frames into page screenshots even
-  // though the canvas holds the correct image.
-  async function shot(name) {
-    await settle(STUB ? 200 : 1500, name);
+  async function shot(name, quick) {
+    if (!quick) await settle(STUB ? 200 : 1200, name);
     await page.screenshot({ path: path.join(OUT, name) });
     const png = await page.evaluate(() => { try { return window.__map.getCanvas().toDataURL("image/png"); } catch (e) { return null; } }).catch(() => null);
     if (png) fs.writeFileSync(path.join(OUT, name.replace(/\.png$/, "-canvas.png")), Buffer.from(png.split(",")[1], "base64"));
   }
+  const state = () => page.evaluate(() => window.gpsMaps.getState());
+  const evalq = (fn, arg) => page.evaluate(fn, arg);
+
+  async function searchFor(q, typeDelay) {
+    await page.fill("#searchInput", "");
+    await page.click("#searchInput");
+    const before = searchRequests.length;
+    if (typeDelay) await page.type("#searchInput", q, { delay: typeDelay });
+    else await page.fill("#searchInput", q);
+    await waitLog(new RegExp('GPSMAPS search "' + q + '"'), 20000, 0).catch(() => null);
+    await page.waitForFunction(() => document.querySelectorAll("#searchResults li").length > 0 &&
+      !document.getElementById("searchResults").classList.contains("hidden"), null, { timeout: 20000 });
+    await page.waitForTimeout(200);
+    const items = await page.$$eval("#searchResults li", (lis) => lis.map((l) => ({
+      text: l.textContent, name: (l.querySelector(".r-name") || {}).textContent, dist: l.getAttribute("data-dist"),
+      tier: l.getAttribute("data-tier"), lat: +l.getAttribute("data-lat"), lon: +l.getAttribute("data-lon"),
+      distLabel: (l.querySelector(".r-dist") || {}).textContent })));
+    return { items: items.filter((i) => i.dist != null), all: items, requests: searchRequests.slice(before) };
+  }
+  function sortedByTierThenDist(items) {
+    for (let i = 1; i < items.length; i++) {
+      const a = items[i - 1], b = items[i];
+      if (+a.tier > +b.tier || (+a.tier === +b.tier && +a.dist > +b.dist)) return false;
+    }
+    return true;
+  }
+  const inArea = (it) => it.lon >= AREA[0] && it.lon <= AREA[2] && it.lat >= AREA[1] && it.lat <= AREA[3];
 
   let failed = false;
+  let mark = 0;
   try {
+    // ---------- start ----------
+    const tStart = Date.now();
     await page.goto(BASE, { waitUntil: "domcontentloaded" });
     await page.waitForSelector("body.map-ready", { timeout: 60000 });
-    check("map loaded", true, (await waitLog(/GPSMAPS map loaded/, 5000, 0).catch(() => "")) || "");
+    check("map loaded", true, ((await waitLog(/GPSMAPS map loaded/, 5000, 0).catch(() => "")) || "") + " in " + (Date.now() - tStart) + " ms");
+    const engine = logs.find((l) => /GPSMAPS engine=/.test(l)) || "";
+    console.log("   " + engine.slice(0, 160));
 
-    await page.waitForFunction(() => window.gpsMaps && window.gpsMaps.getState().myLoc, null, { timeout: 20000 });
-    const st = await page.evaluate(() => {
-      const s = window.gpsMaps.getState();
-      const d = window.__map.getSource("me").serialize().data;
-      return { loc: s.myLoc, dot: !!(d && d.geometry), center: window.__map.getCenter(), zoom: window.__map.getZoom() };
-    });
-    check("blue location dot", st.dot && Math.abs(st.loc.lat - HERE.latitude) < 1e-6, JSON.stringify(st.loc && { lat: st.loc.lat, lon: st.loc.lon, acc: st.loc.acc }));
+    await page.waitForFunction(() => window.gpsMaps && window.gpsMaps.getState().myLoc && window.gpsMaps.getState().myLoc.source !== "cache", null, { timeout: 20000 });
+    let st = await state();
+    const puckOk = await evalq(() => !!document.querySelector(".puck .puck-dot"));
+    check("blue location dot", puckOk && st.shown && Math.abs(st.shown.lat - HERE.latitude) < 1e-5 && Math.abs(st.myLoc.lat - HERE.latitude) < 1e-6,
+      JSON.stringify({ lat: st.myLoc.lat, lon: st.myLoc.lon, acc: st.myLoc.acc, follow: st.follow }));
+    check("GPS watch running (high accuracy at start)", st.watch.id != null && st.watch.high === true, JSON.stringify(st.watch));
     await waitLog(/GPSMAPS graph loaded/, 60000, 0).then((l) => check("road graph loaded", true, l), (e) => check("road graph loaded", false, e.message));
     await shot("01-map-location.png");
 
-    // search
-    await page.fill("#searchInput", "Millennium Park");
-    await page.waitForSelector("#searchResults li .r-name", { timeout: 20000 });
-    const items = await page.$$eval("#searchResults li", (lis) => lis.map((l) => l.textContent));
-    check("search results", items.length > 0 && /Chicago/i.test(items.join(" ")), items.slice(0, 3).join(" | "));
-    await shot("02-search.png");
-    await page.click("#searchResults li");
-    await page.waitForSelector("#sheetDir", { timeout: 10000 });
+    // ---------- install menu item ----------
+    if (browserType === pw.chromium) {
+      await evalq(() => {
+        const e = new Event("beforeinstallprompt", { cancelable: true });
+        e.prompt = () => { window.__prompted = (window.__prompted || 0) + 1; return Promise.resolve(); };
+        e.userChoice = Promise.resolve({ outcome: "accepted", platform: "web" });
+        window.dispatchEvent(e);
+      });
+    }
+    await page.click("#menuBtn");
+    await page.waitForTimeout(400);
+    const menu = await evalq(() => {
+      const it = document.getElementById("miInstall");
+      return { visible: !!(it && it.offsetParent), afterSettings: !!(it && it.previousElementSibling && it.previousElementSibling.id === "miSettings"),
+        text: it && it.textContent };
+    });
+    check("install item in menu directly under Settings", menu.visible && menu.afterSettings, JSON.stringify(menu));
+    await shot("02-menu-install.png", true);
+    mark = logs.length;
+    await page.click("#miInstall");
+    if (browserType === pw.chromium) {
+      const l = await waitLog(/GPSMAPS install prompt: /, 5000, mark).catch((e) => e.message);
+      const prompted = await evalq(() => window.__prompted || 0);
+      check("install uses beforeinstallprompt (Android/Chrome)", prompted === 1 && /accepted/.test(l), l + ", prompt() calls: " + prompted);
+    } else {
+      await page.waitForSelector("#installDlg:not(.hidden)", { timeout: 5000 });
+      const txt = await page.textContent("#installIOS");
+      const vis = await evalq(() => !!document.getElementById("installIOS").offsetParent);
+      check("install shows iPhone instructions (Share > Add to Home Screen)", vis && /Share/.test(txt) && /Add to Home Screen/.test(txt), txt.replace(/\s+/g, " ").trim().slice(0, 120));
+      await shot("02b-install-ios.png", true);
+      await page.click("#installClose");
+    }
 
-    // route (quiet & straight) from the current location
-    let mark = logs.length;
+    // ---------- search: a place ----------
+    let sr = await searchFor("Millennium Park");
+    const req = sr.requests.filter((u) => /photon/.test(u)).pop() || "";
+    const ru = req ? new URL(req) : null;
+    check("search request limited to Chicago and biased to you",
+      ru && ru.searchParams.get("bbox") === AREA.join(",") && Math.abs(+ru.searchParams.get("lat") - HERE.latitude) < 1e-3 &&
+      Math.abs(+ru.searchParams.get("lon") - HERE.longitude) < 1e-3 && ru.searchParams.has("location_bias_scale"), req.replace(/^.*\?/, "?"));
+    check("place search: results, all in the Chicago area", sr.items.length > 0 && sr.items.every(inArea),
+      sr.items.length + " results: " + sr.items.slice(0, 4).map((i) => i.name + " " + i.distLabel).join(" | "));
+    check("place search: best match first, then nearest first, distance shown",
+      /millennium park/i.test(sr.items[0] && sr.items[0].name) && sortedByTierThenDist(sr.items) && sr.items.every((i) => /\d/.test(i.distLabel || "")),
+      sr.items.slice(0, 5).map((i) => "t" + i.tier + " " + i.dist + "m").join(", "));
+    await shot("03-search-place.png", true);
+
+    // ---------- search: a chain, typed character by character ----------
+    sr = await searchFor("Walgreens", 90);
+    const typedReqs = sr.requests.filter((u) => /photon/.test(u)).length;
+    check("search as you type is debounced", typedReqs >= 1 && typedReqs <= 4, typedReqs + " requests for 9 keystrokes");
+    check("chain search: several branches, all in Chicago", sr.items.length >= 2 && sr.items.every(inArea) && sr.items.every((i) => /walgreens/i.test(i.name)),
+      sr.items.length + " results: " + sr.items.slice(0, 5).map((i) => i.name + " " + i.distLabel).join(" | "));
+    const dists = sr.items.filter((i) => i.tier === "0").map((i) => +i.dist);
+    check("chain search: closest first", dists.length >= 2 && dists.every((d, i) => !i || d >= dists[i - 1]) && dists[0] < 5000,
+      dists.slice(0, 8).join(", ") + " m");
+    await shot("04-search-chain.png", true);
+
+    // back to Millennium Park and route to it
+    sr = await searchFor("Millennium Park");
+    await page.click("#searchResults li[data-dist]");
+    await page.waitForSelector("#sheetDir", { timeout: 10000 });
+    mark = logs.length;
     await page.click("#sheetDir");
     const q = await waitLog(/GPSMAPS route (ok|failed)/, 60000, mark);
     check("route quiet", /route ok mode=quiet/.test(q), q);
@@ -155,43 +376,225 @@ function waitLog(re, ms, from) {
     check("turn list", steps.length >= 2, steps.length + " steps: " + steps.slice(0, 4).join(" / "));
     const summary = await page.textContent("#sheetBody");
     check("route summary shows time and distance", /min/.test(summary) && /(mi|km|ft|m)\)/.test(summary), summary.slice(0, 80));
-    await shot("03-route-quiet.png");
-    // diagnostics: what is on top at the map centre, and what does the GL canvas contain?
-    const diag = await page.evaluate(() => {
-      const c = window.__map.getCanvas();
-      const x = Math.round(c.clientWidth / 2), y = 300;
-      const el = document.elementFromPoint(x, y);
-      const t = document.createElement("canvas"); t.width = c.width; t.height = c.height;
-      const ctx = t.getContext("2d"); ctx.drawImage(c, 0, 0);
-      const dpr = c.width / c.clientWidth;
-      const px = Array.from(ctx.getImageData(Math.round(x * dpr), Math.round(y * dpr), 1, 1).data);
-      return { top: el && (el.tagName + "." + el.className), px, size: c.width + "x" + c.height,
-        css: c.clientWidth + "x" + c.clientHeight, rect: c.getBoundingClientRect().toJSON() };
-    }).catch((e) => ({ error: e.message }));
-    delete diag.png;
-    console.log("   canvas diag: " + JSON.stringify(diag));
-
-    for (const mode of ["fastest", "bike"]) {
+    await shot("05-route-quiet.png");
+    for (const mode of ["fastest", "bike", "quiet"]) {
       mark = logs.length;
       await page.click('#modes .mode[data-mode="' + mode + '"]');
       const r = await waitLog(/GPSMAPS route (ok|failed)/, 60000, mark);
       check("route " + mode, new RegExp("route ok mode=" + mode).test(r), r);
-      await shot("04-route-" + mode + ".png");
+      if (mode === "bike") await shot("06-route-bike.png");
     }
 
-    // a longer route through a shareable link: Wicker Park -> Hyde Park, quiet & straight
-    // (inside the stub grid when only the synthetic graph is available)
+    // ---------- page hidden -> visible ----------
+    await evalq(() => window.__geo.takeover());
+    await evalq((h) => window.__geo.push({ lat: h.latitude, lon: h.longitude, acc: 10 }), HERE);
+    await page.waitForTimeout(300);
+    mark = logs.length;
+    await evalq(() => window.__vis.hide());
+    await page.waitForTimeout(300);
+    let g = await evalq(() => ({ active: window.__geo.active(), saved: localStorage.getItem("gpsmaps.lastloc") }));
+    st = await state();
+    check("GPS watch stopped while the page is hidden", g.active === 0 && st.watch.id == null, "active watches=" + g.active);
+    check("last position saved for the next start", !!g.saved && Math.abs(JSON.parse(g.saved).lat - HERE.latitude) < 1e-4, g.saved);
+    const fresh = { lat: 41.9105, lon: -87.6745, acc: 6 };
+    await evalq((f) => window.__geo.setLast(f), fresh);
+    const tVis = Date.now();
+    await evalq(() => window.__vis.show());
+    const okFresh = await page.waitForFunction((f) => {
+      const s = window.gpsMaps.getState();
+      return s.myLoc && Math.abs(s.myLoc.lat - f.lat) < 1e-6 && s.shown && Math.abs(s.shown.lat - f.lat) < 1e-6;
+    }, fresh, { timeout: 5000 }).then(() => true, () => false);
+    const dtVis = Date.now() - tVis;
+    const resumeLog = await waitLog(/GPSMAPS resume fix after/, 2000, mark).catch(() => "");
+    g = await evalq(() => ({ active: window.__geo.active(), gcp: window.__geo.gcpCalls }));
+    check("visible again: fresh position shown within 1.5 s", okFresh && dtVis < 1500, dtVis + " ms; " + resumeLog);
+    check("visible again: GPS watch restarted", g.active === 1 && g.gcp >= 1, JSON.stringify(g));
+    check("map not re-initialised on resume", logs.filter((l) => /GPSMAPS map loaded/.test(l)).length === 1 &&
+      logs.filter((l) => /GPSMAPS engine=/.test(l)).length === 1, "one map load");
+
+    // ---------- navigation ----------
+    // start where the route starts (we are standing at the old position)
+    await evalq((h) => window.__geo.push({ lat: h.latitude, lon: h.longitude, acc: 8 }), HERE);
+    await page.waitForTimeout(300);
+    let coords = await evalq(() => window.gpsMaps.routeCoords());
+    mark = logs.length;
+    await page.click("#startNav");
+    await waitLog(/GPSMAPS nav start/, 5000, mark);
+    st = await state();
+    const bannerVis = await evalq(() => !document.getElementById("navBanner").classList.contains("hidden") && !!document.getElementById("nbText").textContent);
+    check("navigation started (banner, following)", st.nav.active && st.follow && bannerVis, JSON.stringify(st.nav));
+    let total = lineLength(coords);
+    let ts = Date.now();
+    const walkTo = Math.min(total - 150, 900);
+    const walk = sample(coords, 5, walkTo, 4.2); // 1.4 m/s, one fix every 3 s
+    const remainings = [], stepsSeen = [];
+    let camOk = 0, camChecks = 0;
+    for (let i = 0; i < walk.length; i += 25) {
+      const chunk = walk.slice(i, i + 25).map((w) => ({ lat: w.p[1], lon: w.p[0], acc: 6, speed: 1.4, heading: w.heading, ts: (ts += 3000) }));
+      await evalq((c) => window.__geo.pushSeq(c, 20), chunk);
+      await page.waitForTimeout(1100); // let the last animation finish
+      st = await state();
+      const c = await evalq(() => { const m = window.__map; return { c: m.getCenter(), z: m.getZoom(), b: m.getBearing() }; });
+      const last = chunk[chunk.length - 1];
+      const d = distM([c.c.lng, c.c.lat], [last.lon, last.lat]);
+      camChecks++; if (d < 12) camOk++;
+      remainings.push(Math.round(st.nav.remaining)); stepsSeen.push(st.nav.step);
+      if (i === 0) await shot("07-nav-walking-start.png", true);
+    }
+    const c1 = await evalq(() => ({ z: window.__map.getZoom(), p: window.__map.getPitch() }));
+    check("walking: camera follows the user", camChecks > 0 && camOk === camChecks, camOk + "/" + camChecks + " checks within 12 m, zoom " + c1.z.toFixed(1) + ", pitch " + c1.p.toFixed(0));
+    check("walking: walking zoom level", Math.abs(c1.z - 17.5) < 0.3, c1.z.toFixed(2));
+    check("walking: remaining distance drops", remainings.length >= 2 && remainings[remainings.length - 1] < remainings[0] - 200 &&
+      remainings.every((r, i) => !i || r <= remainings[i - 1] + 5), remainings.join(" > ") + " m");
+    check("walking: current step advances past manoeuvres", stepsSeen[stepsSeen.length - 1] > stepsSeen[0] || st.nav.stepCount <= 2,
+      "steps " + stepsSeen.join(",") + " of " + st.nav.stepCount);
+    const done = await evalq(() => { const d = window.__map.getSource("route-done").serialize().data; return d && d.geometry ? d.geometry.coordinates.length : 0; });
+    check("travelled part of the route drawn grey", done >= 2, done + " points");
+    const hl = await evalq(() => { const li = document.querySelector("#navSteps li.current"); return li ? +li.getAttribute("data-step") : -1; });
+    check("current step highlighted in the step list", hl === st.nav.step, "highlighted " + hl + ", step " + st.nav.step);
+    await shot("08-nav-walking.png", true);
+
+    // user pans the map: following stops, Re-center brings it back
+    const box = await page.locator("#map").boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.6);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 80, box.y + box.height * 0.6 + 60, { steps: 6 });
+    await page.mouse.up();
+    await page.waitForTimeout(300);
+    const panned = await evalq(() => ({ follow: window.gpsMaps.getState().follow, btn: !document.getElementById("recenterBtn").classList.contains("hidden") }));
+    await shot("09-nav-panned.png", true);
+    await page.click("#recenterBtn");
+    await page.waitForTimeout(700);
+    const re = await evalq(() => window.gpsMaps.getState().follow);
+    check("panning stops following; Re-center resumes", !panned.follow && panned.btn && re, JSON.stringify(panned) + " -> follow " + re);
+
+    // off the route: walk 100 m sideways
+    const lastW = walk[walk.length - 1];
+    const side = (lastW.heading + 90) % 360;
+    const offPts = [15, 35, 55, 75, 95, 100, 100].map((m) => { const p = offset(lastW.p, side, m); return { lat: p[1], lon: p[0], acc: 6, speed: 1.4, heading: side, ts: (ts += 2500) }; });
+    mark = logs.length;
+    await evalq((c) => window.__geo.pushSeq(c, 60), offPts);
+    const rr = await waitLog(/GPSMAPS nav reroute (ok|failed)/, 30000, mark).catch((e) => e.message);
+    const offLog = logs.slice(mark).find((l) => /nav off route/.test(l)) || "";
+    st = await state();
+    coords = await evalq(() => window.gpsMaps.routeCoords());
+    const offEnd = [offPts[offPts.length - 1].lon, offPts[offPts.length - 1].lat];
+    check("off route > 35 m for a few seconds: automatic reroute", /reroute ok/.test(rr) && st.nav.reroutes >= 1 && distM(coords[0], offEnd) < 60,
+      offLog + " / " + rr + " / new start " + Math.round(distM(coords[0], offEnd)) + " m from you");
+    await page.waitForTimeout(800);
+    await shot("10-nav-rerouted.png", true);
+
+    // driving speed along the new route to the end
+    total = lineLength(coords);
+    const drive = sample(coords, 3, total + 1, 13); // 13 m/s, one fix per second
+    drive.push({ p: coords[coords.length - 1], heading: drive.length ? drive[drive.length - 1].heading : 0 });
+    let zDrive = null, camDrive = null, arrived = false, drivePushed = 0, lastPushed = null;
+    mark = logs.length;
+    for (let i = 0; i < drive.length && !arrived; i += 30) {
+      const chunk = drive.slice(i, i + 30).map((w) => ({ lat: w.p[1], lon: w.p[0], acc: 5, speed: 13, heading: w.heading, ts: (ts += 1000) }));
+      await evalq((c) => window.__geo.pushSeq(c, 20), chunk);
+      drivePushed += chunk.length;
+      lastPushed = [chunk[chunk.length - 1].lon, chunk[chunk.length - 1].lat];
+      st = await state();
+      arrived = st.nav.arrived;
+      if (zDrive == null && i >= 60 && !arrived) {
+        await page.waitForTimeout(1100);
+        const c = await evalq(() => ({ c: window.__map.getCenter(), z: window.__map.getZoom() }));
+        const last = chunk[chunk.length - 1];
+        zDrive = c.z; camDrive = distM([c.c.lng, c.c.lat], [last.lon, last.lat]);
+        await shot("11-nav-driving.png", true);
+      }
+    }
+    if (zDrive != null) check("driving: camera follows with a wider view", camDrive < 15 && zDrive <= 16.3, "zoom " + zDrive.toFixed(2) + ", centre " + camDrive.toFixed(1) + " m from the car");
+    const arr = await waitLog(/GPSMAPS nav arrived/, 5000, mark).catch((e) => e.message);
+    st = await state();
+    check("arrival detected, navigation ends", /arrived/.test(arr) && st.nav.arrived && !st.nav.active, arr + " after " + drivePushed + "/" + drive.length + " fixes");
+    await page.waitForTimeout(900);
+    const cam = await evalq(() => ({ b: window.__map.getBearing(), p: window.__map.getPitch() }));
+    check("after arrival: map back to north-up, flat", Math.abs(cam.b) < 1 && Math.abs(cam.p) < 1, JSON.stringify(cam));
+    await shot("12-nav-arrived.png", true);
+    st = await state();
+    check("after navigation: GPS watch keeps running", st.watch.id != null, JSON.stringify(st.watch));
+
+    // ---------- reload: last known position at once, before any GPS fix ----------
+    await evalq(() => sessionStorage.setItem("geoShim", JSON.stringify({ mode: "fake", silent: true })));
     const far = process.env.FAR_ROUTE || "41.9088,-87.6776;41.7943,-87.5966;quiet";
     mark = logs.length;
     await page.goto(BASE + "#route=" + far, { waitUntil: "domcontentloaded" });
     await page.reload({ waitUntil: "domcontentloaded" });
+    await page.waitForSelector("body.map-ready", { timeout: 60000 });
+    const cached = await page.waitForFunction(() => { const s = window.gpsMaps.getState(); return s.myLoc && s.myLoc.source === "cache" ? s.myLoc : null; }, null, { timeout: 5000 })
+      .then((h) => h.jsonValue(), () => null);
+    const staleDot = await evalq(() => !!document.querySelector(".puck.stale"));
+    check("after reload: last known position shown at once (grey until a fix)", cached && staleDot && lastPushed && distM([cached.lon, cached.lat], lastPushed) < 300,
+      cached ? cached.lat.toFixed(5) + "," + cached.lon.toFixed(5) + " stale=" + staleDot : "none");
     const l = await waitLog(/GPSMAPS route (ok|failed)/, 90000, mark);
     check("route from #route= link", /route ok/.test(l), l);
-    await shot("05-route-link.png");
+    await shot("13-route-link.png");
+    await evalq(() => sessionStorage.removeItem("geoShim"));
   } catch (e) {
     failed = true;
-    check("scenario completed", false, e.message);
+    check("scenario completed", false, e.stack || e.message);
     await page.screenshot({ path: path.join(OUT, "99-failure.png") }).catch(() => {});
+  }
+
+  // ---------- manifest, service worker, offline start (Chromium, modern engine) ----------
+  if (browserType === pw.chromium && !LEGACY && process.env.SKIP_SW !== "1") {
+    const ctx2 = await browser.newContext({ viewport: { width: 412, height: 860 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2,
+      serviceWorkers: "allow", geolocation: HERE, permissions: ["geolocation"] });
+    if (STUB) await stub(ctx2);
+    const p2 = await ctx2.newPage();
+    const swErrors = [];
+    p2.on("pageerror", (e) => swErrors.push(e.message));
+    try {
+      const mUrl = new URL("manifest.webmanifest", BASE).href;
+      const mres = await ctx2.request.get(mUrl);
+      const m = await mres.json();
+      const pngSize = (buf) => buf.length > 24 && buf.readUInt32BE(12) === 0x49484452 ? buf.readUInt32BE(16) + "x" + buf.readUInt32BE(20) : "?";
+      const iconInfo = [];
+      for (const ic of m.icons || []) {
+        const r = await ctx2.request.get(new URL(ic.src, mUrl).href);
+        const b = await r.body();
+        iconInfo.push({ src: ic.src, purpose: ic.purpose || "any", sizes: ic.sizes, ok: r.ok(), real: /png/.test(ic.type) ? pngSize(b) : "svg" });
+      }
+      const has = (size, purpose) => iconInfo.some((i) => i.ok && i.sizes === size && i.real === size && i.purpose.split(" ").indexOf(purpose) >= 0);
+      const scopeUrl = new URL(m.scope || ".", mUrl).href, startUrl = new URL(m.start_url, mUrl).href;
+      check("manifest: installable fields", m.name && m.short_name && m.display === "standalone" && m.theme_color && m.background_color &&
+        startUrl.startsWith(scopeUrl) && scopeUrl === new URL(".", BASE).href.replace(/\?.*$/, ""),
+        JSON.stringify({ name: m.name, display: m.display, start: startUrl, scope: scopeUrl, theme: m.theme_color }));
+      check("manifest: icons 192 + 512, any + maskable", has("192x192", "any") && has("512x512", "any") && has("192x192", "maskable") && has("512x512", "maskable"),
+        iconInfo.map((i) => i.src + " " + i.real + " " + i.purpose + (i.ok ? "" : " MISSING")).join(", "));
+      await p2.goto(BASE, { waitUntil: "domcontentloaded" });
+      const head = await p2.evaluate(() => ({
+        manifest: !!document.querySelector('link[rel="manifest"]'),
+        apple: (document.querySelector('link[rel="apple-touch-icon"]') || {}).href || "",
+        capable: (document.querySelector('meta[name="apple-mobile-web-app-capable"]') || {}).content,
+        viewport: (document.querySelector('meta[name="viewport"]') || {}).content
+      }));
+      const appleRes = head.apple ? await ctx2.request.get(head.apple) : null;
+      check("iPhone meta: apple-touch-icon, web-app-capable, viewport-fit=cover", head.manifest && appleRes && appleRes.ok() && head.capable === "yes" && /viewport-fit=cover/.test(head.viewport), JSON.stringify(head));
+      const swState = await p2.evaluate(() => Promise.race([
+        navigator.serviceWorker.ready.then((r) => (r.active ? r.active.state : "none") + " scope=" + r.scope),
+        new Promise((res) => setTimeout(() => res("timeout"), 30000))]));
+      await p2.reload({ waitUntil: "domcontentloaded" });
+      await p2.waitForSelector("body.map-ready", { timeout: 60000 }).catch(() => {});
+      const ctl = await p2.evaluate(() => !!navigator.serviceWorker.controller);
+      const keys = await p2.evaluate(() => caches.keys());
+      check("service worker registered and controlling the page", /activ/.test(swState) && ctl && keys.some((k) => /^gpsmaps-shell-/.test(k)), swState + " controller=" + ctl + " caches=" + keys.join(","));
+      await ctx2.setOffline(true);
+      const tOff = Date.now();
+      await p2.reload({ waitUntil: "domcontentloaded" });
+      const offOk = await p2.waitForFunction(() => window.gpsMaps && window.maplibregl && document.getElementById("topbar") &&
+        document.getElementById("topbar").offsetParent, null, { timeout: 20000 }).then(() => true, () => false);
+      const graphOff = await p2.evaluate(() => fetch("data/chicago-graph.gmg").then((r) => r.status + " " + r.headers.get("content-length"), (e) => e.message));
+      check("offline: app shell starts from the cache", offOk, "in " + (Date.now() - tOff) + " ms; graph offline: " + graphOff);
+      await p2.screenshot({ path: path.join(OUT, "14-offline-shell.png") });
+      await ctx2.setOffline(false);
+      check("service worker test: no page errors", swErrors.length === 0, swErrors.slice(0, 3).join(" | "));
+    } catch (e) {
+      check("service worker scenario completed", false, e.stack || e.message);
+    }
+    await ctx2.close();
   }
 
   const realErrors = errors.filter((e) => !/favicon/.test(e));
@@ -201,6 +604,7 @@ function waitLog(re, ms, from) {
   fs.writeFileSync(path.join(OUT, "results.json"), JSON.stringify(results, null, 2));
   await browser.close();
   const bad = results.checks.filter((c) => !c.ok);
+  console.log(results.checks.length - bad.length + "/" + results.checks.length + " checks passed (" + results.deviceName + ")");
   if (failed || bad.length) { console.error(bad.length + " check(s) failed"); process.exit(1); }
   console.log("E2E OK");
 })();
