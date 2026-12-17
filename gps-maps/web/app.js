@@ -831,6 +831,7 @@
         if (it.dist != null) {
           li.setAttribute("data-lat", it.lat); li.setAttribute("data-lon", it.lon);
           li.setAttribute("data-dist", Math.round(it.dist)); li.setAttribute("data-tier", it.tier);
+          li.setAttribute("data-w", it.w || 1);
           li.setAttribute("data-src", it.src || "local");
         }
         li.innerHTML = '<span class="r-text"><span class="r-name">' + esc(it.name) + "</span>" +

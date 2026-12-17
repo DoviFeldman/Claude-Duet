@@ -274,7 +274,7 @@ function pickDevice(names) {
     await page.waitForTimeout(300);
     const items = await page.$$eval("#searchResults li", (lis) => lis.map((l) => ({
       text: l.textContent, name: (l.querySelector(".r-name") || {}).textContent, dist: l.getAttribute("data-dist"),
-      tier: l.getAttribute("data-tier"), lat: +l.getAttribute("data-lat"), lon: +l.getAttribute("data-lon"),
+      tier: l.getAttribute("data-tier"), w: +(l.getAttribute("data-w") || 1), lat: +l.getAttribute("data-lat"), lon: +l.getAttribute("data-lon"),
       src: l.getAttribute("data-src"), cls: l.className, distLabel: (l.querySelector(".r-dist") || {}).textContent })));
     return { items: items.filter((i) => i.dist != null), all: items, requests: searchRequests.slice(before),
       note: items.filter((i) => /r-empty/.test(i.cls)).map((i) => i.text).join(" | ") };
@@ -282,7 +282,8 @@ function pickDevice(names) {
   function sortedByTierThenDist(items) {
     for (let i = 1; i < items.length; i++) {
       const a = items[i - 1], b = items[i];
-      if (+a.tier > +b.tier || (+a.tier === +b.tier && +a.dist > +b.dist)) return false;
+      // same tier: nearest first, distance weighted (longer names / minor features count as farther)
+      if (+a.tier > +b.tier || (+a.tier === +b.tier && a.dist * a.w > b.dist * b.w + 1)) return false;
     }
     return true;
   }

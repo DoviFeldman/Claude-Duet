@@ -42,7 +42,8 @@ ways.append((len(ways) + 1, ids_d, {"highway": "secondary", "name": "West Divisi
 node(41.9090, -87.6760, {"shop": "doityourself", "name": "The Home Depot", "brand": "The Home Depot"})
 node(41.7000, -87.7000, {"shop": "doityourself", "name": "Home Depot"})
 node(41.9095, -87.6790, {"shop": "supermarket", "name": "Mariano's Fresh Market"})
-node(41.7100, -87.7100, {"shop": "supermarket", "name": "Mariano's", "brand": "Mariano's"})
+node(41.7100, -87.7100, {"shop": "supermarket", "name": "Mariano's"})   # no brand tag, as in the real data
+node(41.8840, -87.6245, {"building": "yes", "name": "Millennium Park Plaza"})  # nearer than the park, must not win
 # Willis Tower, Wrigley Field (addresses on buildings), some house addresses
 way([(41.8786, -87.6362), (41.8786, -87.6354), (41.8792, -87.6354), (41.8792, -87.6362)],
     {"building": "yes", "name": "Willis Tower", "addr:housenumber": "233", "addr:street": "South Wacker Drive",

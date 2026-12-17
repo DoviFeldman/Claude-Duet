@@ -62,6 +62,7 @@
     return true;
   }
   function noThe(s) { return s.lastIndexOf("the ", 0) === 0 ? s.slice(4) : s; }
+  var WP = 0.25; // tierOf() marker for a whole-word name prefix
   function wordPrefix(s, q) { return s === q || s.lastIndexOf(q + " ", 0) === 0; }
   function undelta(a) { var out = new Array(a.length), v = 0; for (var i = 0; i < a.length; i++) { v += a[i]; out[i] = v; } return out; }
 
@@ -143,6 +144,8 @@
   function tierOf(qn, qt, nn, nb, toks, extra, fuzzy, qfull) {
     if (nn === qn || (nb && nb === qn) || (qfull && nn === qfull) || nn === noThe(qn)) return 0;
     if (fuzzy && (sameWords(qt, nn) || (nb && sameWords(qt, nb)))) return 0;
+    // whole-word prefix ("Mariano's Fresh Market" for "Mariano's") competes with exact names; see WP below
+    if (wordPrefix(nn, qn) || (nb && wordPrefix(nb, qn)) || wordPrefix(nn, noThe(qn))) return WP;
     if (nn.lastIndexOf(qn, 0) === 0 || (nb && nb.lastIndexOf(qn, 0) === 0)) return 1;
     if (allMatch(qt, toks, fuzzy)) {
       // the words in a row ("The Art Institute of Chicago") beat the same words scattered
@@ -231,13 +234,13 @@
         var p = IDX.pois[i];
         if (chain && (wordPrefix(p.nn, qb) || wordPrefix(p.nb, qb))) {
           res.push({ name: p.name, sub: [p.cat, p.addr].filter(Boolean).join(", "), lon: p.lon, lat: p.lat, kind: "place",
-            tier: MINOR.test(p.cat) ? 0.5 : 0 });
+            tier: 0, w: MINOR.test(p.cat) ? 3 : 1 });
           continue;
         }
         var t = tierOf(qn, qt, p.nn, p.nb, p.toks, p.extra, fuzzy, qfull);
         if (t < 0) continue;
         res.push({ name: p.name, sub: [p.cat, p.addr].filter(Boolean).join(", "), lon: p.lon, lat: p.lat, kind: "place",
-          tier: t + (fuzzy ? 4 : 0) + (MINOR.test(p.cat) ? 0.5 : 0) });
+          tier: (t === WP ? 0 : t) + (fuzzy ? 4 : 0), w: (t === WP ? 2.5 : 1) * (MINOR.test(p.cat) ? 3 : 1) });
       }
       if (!hn) for (i = 0; i < IDX.streets.length; i++) {
         st = IDX.streets[i];
@@ -278,7 +281,10 @@
       }
     }
     for (i = 0; i < res.length; i++) res[i].dist = dist(o.lon, o.lat, res[i].lon, res[i].lat);
-    res.sort(function (a, b) { return a.tier - b.tier || a.dist - b.dist; });
+    // same tier: nearest first, where a longer name or a minor feature (bike dock, ticket office) counts
+    // as farther, so a far "Mariano's" loses to a near "Mariano's Fresh Market" but a near
+    // "Millennium Park Plaza" doesn't beat Millennium Park itself
+    res.sort(function (a, b) { return a.tier - b.tier || a.dist * (a.w || 1) - b.dist * (b.w || 1); });
     // the same place twice (node + building), same name within 60 m
     var out = [];
     for (i = 0; i < res.length && out.length < limit; i++) {

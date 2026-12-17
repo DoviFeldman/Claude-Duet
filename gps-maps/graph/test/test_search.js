@@ -17,7 +17,7 @@ function t(q, re, opts) {
   const r = S.search(q, here);
   const ms = Date.now() - t0;
   const top = r.items[0];
-  const sorted = r.items.every((x, i) => !i || x.tier > r.items[i - 1].tier || x.dist >= r.items[i - 1].dist);
+  const sorted = r.items.every((x, i) => !i || x.tier > r.items[i - 1].tier || x.dist * (x.w || 1) >= r.items[i - 1].dist * (r.items[i - 1].w || 1));
   const ok = top && re.test(top.name) && sorted && (!opts || opts.addr === undefined || r.addressLike === opts.addr) &&
     (!opts || !opts.sub || opts.sub.test(top.sub)) && (!opts || !opts.minN || r.items.filter((x) => re.test(x.name)).length >= opts.minN);
   console.log((ok ? "PASS " : "FAIL ") + JSON.stringify(q) + " (" + ms + " ms, addressLike=" + r.addressLike + "): " +
