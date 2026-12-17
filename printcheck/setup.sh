@@ -5,7 +5,8 @@
 set -euo pipefail
 HERE=$(dirname "$(readlink -f "$0")")
 ORCA_TAG=${ORCA_TAG:-v2.5.4}
-CUSTOM_URL=${ORCA_CUSTOM_URL:-$(python3 -c "import json;print(json.load(open('$HERE/config.json')).get('custom_build_url',''))" 2>/dev/null || true)}
+BIN_REPO=${PRINTCHECK_BIN_REPO:-https://github.com/DoviFeldman/claude-duet}
+BIN_BRANCH=${PRINTCHECK_BIN_BRANCH:-printcheck-bin}
 
 export DEBIAN_FRONTEND=noninteractive
 if ! dpkg -s libopengl0 >/dev/null 2>&1; then
@@ -21,7 +22,7 @@ if [ ! -x /opt/orca-stock/AppRun ]; then
   V=${ORCA_TAG#v}
   curl -fsSL -o orca.AppImage "https://github.com/SoftFever/OrcaSlicer/releases/download/${ORCA_TAG}/OrcaSlicer_Linux_AppImage_Ubuntu2404_V${V}.AppImage"
   chmod +x orca.AppImage && ./orca.AppImage --appimage-extract >/dev/null
-  rm -rf /opt/orca-stock && mv squashfs-root /opt/orca-stock && rm -rf /opt/orca-stock-dl
+  rm -rf /opt/orca-stock && mv squashfs-root /opt/orca-stock && cd "$HERE" && rm -rf /opt/orca-stock-dl
 fi
 
 # Profiles (plain JSON presets; the AppImage only ships packed ones).
@@ -30,8 +31,16 @@ if [ ! -d /opt/orca-profiles/resources/profiles ]; then
   git -C /opt/orca-profiles sparse-checkout set resources/profiles
 fi
 
-# Diagnostics-enabled build (from build-tools/build_custom_orca.sh), if published somewhere.
-if [ -n "$CUSTOM_URL" ] && [ ! -x /opt/orca-custom/orca-slicer.sh ]; then
-  mkdir -p /opt/orca-custom && curl -fsSL "$CUSTOM_URL" | tar xz -C /opt/orca-custom || echo "custom build download failed; using stock"
+# Diagnostics-enabled OrcaSlicer (built by build-tools/build_custom_orca.sh), stored split on a branch.
+if [ ! -x /opt/orca-custom/orca-slicer.sh ]; then
+  T=$(mktemp -d)
+  if git clone -q --depth 1 --branch "$BIN_BRANCH" "$BIN_REPO" "$T/bin" \
+     && cat "$T"/bin/orca-custom.tar.gz.part* > "$T/orca-custom.tar.gz" \
+     && (cd "$T" && sha256sum -c bin/SHA256SUMS >/dev/null); then
+    mkdir -p /opt/orca-custom && tar xzf "$T/orca-custom.tar.gz" -C /opt/orca-custom
+  else
+    echo "diagnostics build not available; printcheck will use stock OrcaSlicer"
+  fi
+  rm -rf "$T"
 fi
 echo "printcheck ready: $HERE/printcheck.sh MODEL.stl"

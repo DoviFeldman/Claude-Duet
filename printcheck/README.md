@@ -10,8 +10,8 @@ remaining WARN has been consciously accepted and explained to the user).
 ./setup.sh                       # stock OrcaSlicer + profiles + Python deps (~2 min)
 ```
 The diagnostics-enabled OrcaSlicer (see `orca-patch/`) is used automatically when installed at
-`/opt/orca-custom`. If `config.json` has `custom_build_url`, `setup.sh` downloads it; otherwise
-`build-tools/build_custom_orca.sh` builds it from source (2-3 h, run it in the background).
+`/opt/orca-custom`. `setup.sh` installs it from the `printcheck-bin` branch of this repo. To rebuild it
+(e.g. for a newer OrcaSlicer), run `build-tools/build_custom_orca.sh` (2-3 h, in the background).
 Without it, printcheck still works with the stock binary but loses the geometric diagnostics
 (floating region locations, overhang reach, bridge spans, lost features).
 
