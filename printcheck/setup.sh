@@ -36,7 +36,7 @@ if [ ! -x /opt/orca-custom/orca-slicer.sh ]; then
   T=$(mktemp -d)
   if git clone -q --depth 1 --branch "$BIN_BRANCH" "$BIN_REPO" "$T/bin" \
      && cat "$T"/bin/orca-custom.tar.gz.part* > "$T/orca-custom.tar.gz" \
-     && (cd "$T" && sha256sum -c bin/SHA256SUMS >/dev/null); then
+     && (cd "$T/bin" && sha256sum -c SHA256SUMS >/dev/null); then
     mkdir -p /opt/orca-custom && tar xzf "$T/orca-custom.tar.gz" -C /opt/orca-custom
   else
     echo "diagnostics build not available; printcheck will use stock OrcaSlicer"
