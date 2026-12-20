@@ -69,10 +69,10 @@ index b1b3f6ee..e34fcdda 100644
      def->tooltip = L("Sets debug logging level. 0:fatal, 1:error, 2:warning, 3:info, 4:debug, 5:trace\n");
 diff --git a/src/libslic3r/PrintDiagnostics.cpp b/src/libslic3r/PrintDiagnostics.cpp
 new file mode 100644
-index 00000000..fe5a46dd
+index 00000000..6926e8e0
 --- /dev/null
 +++ b/src/libslic3r/PrintDiagnostics.cpp
-@@ -0,0 +1,552 @@
+@@ -0,0 +1,601 @@
 +#include "PrintDiagnostics.hpp"
 +
 +#include "BoundingBox.hpp"
@@ -595,7 +595,49 @@ index 00000000..fe5a46dd
 +        {"layers", layers}};
 +}
 +
++// Every layer's sliced cross section (lslices), simplified to 0.03 mm, in bed coordinates. Lets a checker rebuild the
++// part as a solid (e.g. voxels) exactly as the slicer sees it, whatever state the input mesh was in.
++json object_slices_json(const PrintObject &object)
++{
++    const Point shift = object.instances().empty() ? Point(0, 0) : object.instances().front().shift_without_plate_offset();
++    auto        ring  = [&shift](const Polygon &poly) {
++        json pts = json::array();
++        for (const Point &pt : poly.points) {
++            pts.push_back(std::round(unscale<double>(pt.x() + shift.x()) * 1000.) / 1000.);
++            pts.push_back(std::round(unscale<double>(pt.y() + shift.y()) * 1000.) / 1000.);
++        }
++        return pts;
++    };
++    json layers = json::array();
++    for (const Layer *layer : object.layers()) {
++        json islands = json::array();
++        for (const ExPolygon &island : layer->lslices)
++            for (const ExPolygon &ex : island.simplify(scaled<double>(0.03))) {
++                json rings = json::array();
++                rings.push_back(ring(ex.contour));
++                for (const Polygon &hole : ex.holes)
++                    rings.push_back(ring(hole));
++                islands.push_back(std::move(rings));
++            }
++        layers.push_back(json{{"z", r3(layer->print_z)}, {"height", r3(layer->height)}, {"islands", std::move(islands)}});
++    }
++    return json{{"name", object.model_object()->name}, {"layers", std::move(layers)}};
++}
++
 +} // namespace
++
++std::string print_slices_json(const Print &print)
++{
++    json objects = json::array();
++    for (const PrintObject *object : print.objects())
++        objects.push_back(object_slices_json(*object));
++    json root{{"version", 1},
++              {"units", "mm"},
++              {"coordinates", "bed, first instance of each object"},
++              {"format", "objects[].layers[].islands[] = [contour, hole...], each ring a flat [x0,y0,x1,y1,...] list"},
++              {"objects", objects}};
++    return root.dump();
++}
 +
 +std::string print_diagnostics_json(const Print &print)
 +{
@@ -622,15 +664,22 @@ index 00000000..fe5a46dd
 +    file.close();
 +    if (file.fail())
 +        throw ExportError(format(_u8L("Failed to write the slicing diagnostics to %1%."), path));
++
++    const std::string slices_path = boost::filesystem::path(path).replace_extension("").replace_extension(".slices.json").string();
++    boost::nowide::ofstream slices(slices_path, std::ios::out | std::ios::binary | std::ios::trunc);
++    slices << print_slices_json(print);
++    slices.close();
++    if (slices.fail())
++        throw ExportError(format(_u8L("Failed to write the slicing diagnostics to %1%."), slices_path));
 +}
 +
 +} // namespace Slic3r
 diff --git a/src/libslic3r/PrintDiagnostics.hpp b/src/libslic3r/PrintDiagnostics.hpp
 new file mode 100644
-index 00000000..2deb3d3b
+index 00000000..59bdd6fd
 --- /dev/null
 +++ b/src/libslic3r/PrintDiagnostics.hpp
-@@ -0,0 +1,23 @@
+@@ -0,0 +1,26 @@
 +#pragma once
 +
 +#include <string>
@@ -650,7 +699,10 @@ index 00000000..2deb3d3b
 +std::string print_diagnostics_json(const Print &print);
 +// Where the diagnostics of the G-code at gcode_path are written: plate_N.diagnostics.json.
 +std::string print_diagnostics_path(const std::string &gcode_path);
-+// Throws ExportError when the file cannot be written.
++// Every layer's sliced cross section, for rebuilding the part as a solid outside the slicer.
++std::string print_slices_json(const Print &print);
++// Writes plate_N.diagnostics.json and, next to it, plate_N.slices.json (print_slices_json).
++// Throws ExportError when a file cannot be written.
 +void export_print_diagnostics(const Print &print, const std::string &path);
 +
 +} // namespace Slic3r

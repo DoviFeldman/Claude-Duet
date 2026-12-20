@@ -143,3 +143,40 @@ def pieces_png(layers, obj, out, title=""):
     fig.suptitle(title or "red = pieces that never connect to the main (grey) part")
     fig.tight_layout(); fig.savefig(out); plt.close(fig)
     return out
+
+
+def mesh_zoom_png(model_path, marks, out, title="", radius=None):
+    """Close-ups of the model around the marks (from 3 directions), each mark circled and numbered, plus an
+    overview with the zoom box. For small defects that a whole-part view hides (strut ends, gaps between members)."""
+    import numpy as np
+    import trimesh
+    from mpl_toolkits.mplot3d.art3d import Poly3DCollection
+    m = trimesh.load(model_path, force="mesh")
+    P = np.array([mk["at"] for mk in marks], float)
+    c = (P.min(0) + P.max(0)) / 2
+    R = radius or max(10.0, float((P.max(0) - P.min(0)).max()) / 2 + 8)
+    L = np.array([0.3, -0.6, 0.7]); L /= np.linalg.norm(L)
+    keep = np.all(np.abs(m.triangles_center - c) < R + 1, axis=1)
+    fig = plt.figure(figsize=(20, 6), dpi=70)
+    views = [("overview", None, (20, -60)), ("zoom front", R, (10, -90)), ("zoom oblique", R, (35, -40)), ("zoom side", R, (10, 0))]
+    for i, (name, rr, (el, az)) in enumerate(views):
+        ax = fig.add_subplot(1, 4, i + 1, projection="3d")
+        ax.computed_zorder = False
+        sel = keep if rr else np.ones(len(m.faces), bool)
+        tri, nrm = m.triangles[sel], m.face_normals[sel]
+        sh = 0.3 + 0.7 * np.clip(nrm @ L, 0, 1)
+        ax.add_collection3d(Poly3DCollection(tri, facecolors=np.c_[sh * .85, sh * .6, sh * .45, np.ones(len(sh))], zorder=1))
+        for k, p in enumerate(P):
+            ax.scatter(*p, s=300 if rr else 120, facecolors="none", edgecolors="red", linewidths=2.5, depthshade=False, zorder=10)
+            if rr:
+                ax.text(*p, f" {k + 1}", color="red", weight="bold", zorder=11)
+        if rr:
+            lo, hi = c - rr, c + rr
+        else:
+            lo, hi = m.bounds[0], m.bounds[1]
+            mid = (lo + hi) / 2; h = (hi - lo).max() / 2; lo, hi = mid - h, mid + h
+        ax.set_xlim(lo[0], hi[0]); ax.set_ylim(lo[1], hi[1]); ax.set_zlim(lo[2], hi[2])
+        ax.view_init(el, az); ax.set_box_aspect((1, 1, 1)); ax.set_title(name)
+    fig.suptitle(title)
+    fig.tight_layout(); fig.savefig(out); plt.close(fig)
+    return out

@@ -220,8 +220,8 @@ def plate_checks(m, max_plate_thickness=15.0, max_poke=25.0, max_cap=6.0):
             locs, ri, _ = rays.intersects_location(pick - n * 1e-3, np.tile(-n, (len(pick), 1)), multiple_hits=False)
             if len(locs):
                 t = float(np.median(np.linalg.norm(locs - (pick[ri] - n * 1e-3), axis=1)))
-        if t is None or t > max_plate_thickness:
-            continue
+        if t is None or t > max_plate_thickness or t < 0.8:
+            continue  # too thick to be a plate, or a sliver of duplicate faces inside a messy mesh
         # Only outer faces: from a face buried inside another, not-merged body, a ray going outward crosses
         # an odd number of surfaces.
         if rays is not None:
@@ -270,7 +270,8 @@ def plate_checks(m, max_plate_thickness=15.0, max_poke=25.0, max_cap=6.0):
                 vids = np.unique(m.faces[sel])
                 c3 = V[vids][sv[vids] > 0.3].mean(0)
                 res["pass_through"].append({
-                    "at": [round(float(x), 2) for x in c3], "sticks_out": round(h, 2),
+                    "at": [round(float(x), 2) for x in c3], "sticks_out": round(h, 2), "plate_offset": round(float(d), 3),
+                    "footprint_radius": round(float(np.sqrt(foot.area / np.pi)), 2),
                     "member_length_behind": round(beyond, 1), "plate_area": round(p["area"], 1),
                     "plate_thickness": round(t, 2), "plate_normal": [round(float(x), 2) for x in n],
                     "footprint_mm2": round(foot.area, 1),

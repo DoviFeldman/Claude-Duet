@@ -14,7 +14,7 @@ if ! dpkg -s libopengl0 >/dev/null 2>&1; then
   apt-get install -y -qq libopengl0 libgl1 libegl1 libglu1-mesa libgtk-3-0t64 libwebkit2gtk-4.1-0 \
       libgstreamer1.0-0 libgstreamer-plugins-base1.0-0 libgstreamer-gl1.0-0 libsecret-1-0 openscad git curl >/dev/null
 fi
-python3 -m pip install -q trimesh numpy manifold3d rtree scipy networkx shapely matplotlib 2>&1 | grep -v WARNING || true
+python3 -m pip install -q trimesh numpy manifold3d rtree scipy networkx shapely matplotlib scikit-image 2>&1 | grep -v WARNING || true
 
 # Stock OrcaSlicer: always installed, used as fallback.
 if [ ! -x /opt/orca-stock/AppRun ]; then

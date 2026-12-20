@@ -43,6 +43,7 @@ Defaults live in `config.json` (`defaults`); put the user's real setup in `confi
 | Mesh (trimesh) | open/non-manifold edges, inverted normals, units (cm/inch mistakes), bed/height fit, wall thickness by ray casting with thin-spot locations, tall/narrow topple ratio, separate bodies, **members poking through a flat plate** (a strut/peg/ball that comes out the other face, or a bump on a face that must sit flat; `pokes_through_plate.png` circles it), flat bottom lifted off the bed |
 | OrcaSlicer result.json/log | slicing errors, slicer warnings (floating regions, etc.), tree support lost branches |
 | `plate_1.diagnostics.json` (patched Orca) | **connected pieces**: every part of the print that never joins the main piece (volume, where it starts, gap to the main part; `pieces.png` shows it in red), near misses between pieces (< 1 mm apart but not joined), floating regions with the gap to the model below (where, and whether support catches them), overhangs and how far they reach past the layer below, bridge spans, cross sections with no extrusion (features too thin to exist in the print), fragile slender islands, first-layer contact area |
+| Joint audit (`joints.py`, on `plate_1.slices.json` from the patched Orca) | the part rebuilt as 0.4 mm voxels from the slicer's own layers: **dead-end members** (struts that leave a node and end in mid-air, `dead_end_member.png` zooms in), **member gaps** (two members pass < ~3 mm apart without joining there), stubs |
 | G-code | extrusion outside the bed, sustained volumetric flow over the filament limit, nozzle temps out of range, warp-prone material without brim |
 | statistics.json | print time, filament per feature, support-to-model ratio, cooling slowdown layers |
 
@@ -50,6 +51,28 @@ Severity: BLOCKER (will fail / missing geometry) > ERROR (very likely visible de
 Exit code: 3 = DO NOT PRINT, 2 = FIX RECOMMENDED, 0 otherwise.
 
 Thresholds are in `config.json` → `thresholds` (mm / mm²).
+
+## Designing trusses, lattices and frames (rules that make joint defects impossible)
+
+Joint defects (struts that stop short of a node, lattices that float next to a plate, members that pass 1 mm
+apart) come from placing members by eye. Never do that:
+
+1. **Build lattices as a graph** with `printcheck.designkit.truss` (`Truss`, `octet_lattice`, `box`): nodes +
+   struts, every strut node-to-node. Clip to the shape with `inside=`, add the plates as `solids`, call
+   `anchor_inside_solids()` then `prune()` (removes struts left hanging by the clip), then `build(radius)`.
+   `build` raises `TrussError` listing every dead end, floating group, unburied anchor and near miss with
+   coordinates, and returns ONE watertight body (manifold3d union). Example: `examples/truss_bracket.py`.
+2. **Bury every joint**: a member that meets a plate or another member must overlap it by >= its radius
+   (union, never "touching"). Lattice nodes on a plate go *inside* the plate, not on its surface.
+3. **Members either meet or stay >= 3 mm apart (surface to surface).** Nothing in between: the slicer audit flags closer gaps.
+4. **Keep screw holes reachable**: leave a clear column over every hole (the original T2 lattice covered two of
+   its four screw holes).
+5. Run printcheck. `dead_end_member`, `member_gap`, `piece_not_attached` and `pokes_through_plate` must all be
+   gone before delivery.
+
+For a mesh without its source (someone else's STL), `./printcheck.sh part.stl --fix` extends each dead-end strut
+along its axis to the member it was aimed at, flattens bumps poking through a mounting face, and re-checks (up
+to 3 rounds) into `part.fixed.stl`. Struts that point at nothing are listed for you to remove or reroute.
 
 ## Reading the "doesn't fit together" findings
 
@@ -60,7 +83,10 @@ Thresholds are in `config.json` → `thresholds` (mm / mm²).
 - `pokes_through_plate` (ERROR): something sticks out a few mm on the far face of a plate and continues
   behind it, e.g. a support strut whose end comes through the phone face, or a dome on a wall-mount back.
   It is tuned for low, round caps; tall ribs, hooks and lips on a face are treated as designed.
-- Always look at `pieces.png` / `pokes_through_plate.png` when they exist: they make these obvious.
+- `dead_end_member` (ERROR): a slender member leaves a node and ends in air - typically a lattice strut aimed at a
+  node it never reaches. Each tip is listed in bed and model coordinates (`joints.json`).
+- `member_gap` (ERROR <= 2.5 mm, else WARN): two members pass close without joining near that spot.
+- Always look at `pieces.png` / `pokes_through_plate.png` / `dead_end_member.png` when they exist: they make these obvious.
 
 ## Things printcheck cannot know
 

@@ -4,6 +4,7 @@
                                    [--set key=value ...] [--support auto|on|off] [--orient] [--out DIR]
 """
 import argparse, json, math, os, pathlib, shutil, subprocess, sys, time
+import numpy as np
 
 from . import presets, mesh as meshmod, gcode as gcodemod, render
 
@@ -165,6 +166,35 @@ def check_all(m, sl, g, stats, diag, opts):
                   "Try support_type normal(auto) or adjust tree branch settings; inspect the support in the render.")
             break
 
+    # ---- joint audit (voxels rebuilt from the slicer's layers) ----
+    for jr in opts.get("joints") or []:
+        name = jr["name"]
+        miss = [d for d in jr["dangling_ends"] if d["kind"] == "misses_target"]
+        free = [d for d in jr["dangling_ends"] if d["kind"] == "free_end"]
+        stubs = [d for d in jr["dangling_ends"] if d["kind"] == "stub"]
+        if miss:
+            ex = "; ".join(f"#{i+1} tip at {d['at']} stops {d['miss_distance']} mm short of the member at {d['target']} "
+                           f"(strut r={d['member_radius']} mm from the node at {d['joins_at']})" for i, d in enumerate(miss[:6]))
+            F.add("ERROR", "dead_end_member",
+                  f"[{name}] {len(miss)} strut(s) are aimed at another member but END IN MID-AIR before reaching it - "
+                  f"a truss/lattice joint that was never made. {ex}" + (f"; +{len(miss)-6} more" if len(miss) > 6 else "")
+                  + ". Bed coordinates; joints.json has model coordinates too.",
+                  "Run `printcheck.sh part.stl --fix` to extend each strut into the member it points at, or regenerate the "
+                  "lattice from a node/strut graph with printcheck.designkit.truss so every strut ends on a node.",
+                  ends=miss)
+        if free or stubs:
+            allf = free + stubs
+            F.add("WARN", "free_end",
+                  f"[{name}] {len(allf)} slender member(s) end in open air with nothing ahead of them (pins, spikes, finials, "
+                  f"hooks?) - first tip at {allf[0]['at']} ({allf[0]['branch_length']} mm long, r={allf[0]['member_radius']} mm).",
+                  "Fine if intended (pegs, decorative spires); otherwise remove them or join them to something.", ends=allf)
+        for nm in jr["near_misses"][:8]:
+            F.add("ERROR" if nm["gap"] <= 2.5 else "WARN", "member_gap",
+                  f"[{name}] two members pass {nm['gap']} mm apart at {nm['at']} without joining there "
+                  f"(separate solids of {nm['side_volumes_mm3']} mm³ meet across a thin air gap). Looks like they were meant to touch.",
+                  "Make them overlap by >= 1 mm (or open the gap to > 3 mm if they must stay apart).",
+                  z=nm["at"][2], bbox=[nm["at"][0] - 4, nm["at"][1] - 4, nm["at"][0] + 4, nm["at"][1] + 4])
+
     # ---- diagnostics (modified OrcaSlicer) ----
     for obj in (diag or {}).get("objects", []):
         s = obj["summary"]
@@ -235,9 +265,14 @@ def check_all(m, sl, g, stats, diag, opts):
         if whole:
             zs = sorted({l["z"] for l in whole})
             biggest = max(whole, key=lambda l: l["area"])
-            F.add("BLOCKER", "feature_not_printed",
+            # Slivers under ~0.5 mm² (tips of rounded nodes, mesh noise) vanish without anyone noticing; bigger ones are real
+            # missing geometry.
+            sliver = biggest["area"] < 0.5
+            F.add("WARN" if sliver else "BLOCKER", "feature_not_printed",
                   f"[{name}] {len(whole)} cross sections get NO extrusion at all on {len(zs)} layers (z {zs[0]}-{zs[-1]}); "
-                  f"largest {biggest['area']} mm², width {biggest['min_width']} mm at {biggest['centroid']}. That part of the model will be missing.",
+                  f"largest {biggest['area']} mm², width {biggest['min_width']} mm at {biggest['centroid']}. "
+                  + ("Only slivers (< 0.5 mm²): tips of rounded features or mesh noise will be missing." if sliver
+                     else "That part of the model will be missing."),
                   f"Make the feature at least {2*lw:.2f} mm wide, or enable detect_thin_wall / use a smaller nozzle.",
                   z=biggest["z"], bbox=biggest["bbox"])
         big_partial = [l for l in partial if l["area"] >= 1.0]
@@ -366,11 +401,31 @@ def check_all(m, sl, g, stats, diag, opts):
             F.add("INFO", "support_heavy", f"support is {sup_w:.1f} g vs model {mod_w:.1f} g ({100*sup_w/mod_w:.0f}%)",
                   "Consider re-orienting to need less support.")
     F.sort(key=lambda f: SEV_ORDER[f["severity"]])
+    # The stock "floating regions" warning is all-or-nothing. With diagnostics we know better: when the only mid-air
+    # starts are tiny specks (reported separately as floating_specks), it is not a blocker.
+    if diag and not any(f["code"] in ("floating_region", "piece_not_attached") for f in F):
+        for f in F:
+            if f["code"] == "slicer_warning" and f["severity"] == "BLOCKER" and "floating" in f["message"].lower():
+                f["severity"] = "WARN"
+                f["message"] += " (diagnostics: only tiny specks start in mid-air, see floating_specks)"
     return F
 
 
 def render_findings(F, g, outdir, diag, model=None):
     imgs = []
+    for f in F:
+        if f["code"] in ("dead_end_member",) and model is not None and f.get("ends") and f["ends"][0].get("model_at"):
+            p = outdir / f"{f['code']}.png"
+            try:
+                ends = f["ends"]
+                # zoom on the densest cluster: the ends within 25 mm of the first one
+                first = np.array(ends[0]["model_at"])
+                group = [e for e in ends if np.linalg.norm(np.array(e["model_at"]) - first) < 25] or ends[:1]
+                render.mesh_zoom_png(model, [{"at": e["model_at"]} for e in group], p,
+                                     title=f"{f['severity']} {f['code']}: red = strut tips that end in air (model coordinates)")
+                imgs.append(str(p))
+            except Exception as ex:
+                print(f"[printcheck] zoom render failed: {ex}")
     pokes = [f for f in F if f["code"] == "pokes_through_plate"]
     if pokes and model is not None:
         p = outdir / "pokes_through_plate.png"
@@ -468,7 +523,31 @@ def main(argv=None):
     ap.add_argument("--no-render", action="store_true")
     ap.add_argument("--list", choices=["machine", "process", "filament"], help="list presets matching --printer/--process/--filament text")
     ap.add_argument("--timeout", type=int, default=900)
+    ap.add_argument("--fix", action="store_true",
+                    help="after checking, repair dead-end struts and plate pokes into <model>.fixed.stl and re-check "
+                         "(up to 3 rounds)")
     a = ap.parse_args(argv)
+
+    if a.fix:
+        from . import fix as fixmod
+        rest = [x for x in (argv if argv is not None else sys.argv[1:]) if x != "--fix"]
+        src = pathlib.Path(a.model).resolve()
+        code = main(rest)
+        cur = src
+        for rnd in range(1, 4):
+            rep = json.loads((cur.with_suffix(".printcheck") / "report.json").read_text())
+            todo = [f for f in rep["findings"] if f["code"] in ("dead_end_member", "pokes_through_plate")]
+            if not todo:
+                break
+            out = src.with_name(src.stem + ".fixed.stl")
+            print(f"[printcheck] fix round {rnd}: {', '.join(sorted({f['code'] for f in todo}))}", flush=True)
+            _, actions, unresolved = fixmod.fix(cur, out=out)
+            if not actions:
+                break
+            cur = out
+            code = main([str(cur) if x == a.model else x for x in rest])
+        print(f"[printcheck] fixed model: {cur}" if cur != src else "[printcheck] nothing the fixer can repair")
+        return code
 
     cfg = load_config()
     pdir = profiles_dir(cfg)
@@ -544,6 +623,17 @@ def main(argv=None):
 
     opts = {**{"overhang_reach_warn": 1.0, "overhang_reach_error": 3.0, "bridge_warn": 15.0, "bridge_error": 35.0,
                "fragile_island_area": 4.0}, **cfg.get("thresholds", {})}
+    joints_res = None
+    slices_p = outdir / "plate_1.slices.json"
+    if slices_p.exists():
+        print("[printcheck] joint audit (voxels from the slicer's layers) ...", flush=True)
+        try:
+            from . import joints as jointsmod
+            joints_res = jointsmod.audit(slices_p, model_path=model if model.suffix.lower() == ".stl" else None)
+            (outdir / "joints.json").write_text(json.dumps(joints_res, indent=1))
+        except Exception as ex:
+            print(f"[printcheck] joint audit failed: {ex}")
+    opts["joints"] = joints_res
     F = check_all(m, sl, g, stats, diag, opts)
     imgs = [] if a.no_render else render_findings(F, g, outdir, diag, model)
     ctx = {"model": str(model), "orca": orca, "presets": {"machine": machine, "process": process, "filament": filament},
